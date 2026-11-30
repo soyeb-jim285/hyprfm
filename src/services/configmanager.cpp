@@ -345,6 +345,7 @@ void ConfigManager::setDefaults()
     m_splitOrientation = QStringLiteral("vertical");
     m_showHidden = false;
     m_hiddenLast = false;
+    m_foldersFirst = true;
     m_gridFixedColumns = false;
     m_rightClickToEditPath = true;
     m_singleClickOpensFolders = false;
@@ -465,6 +466,8 @@ void ConfigManager::loadConfig()
             m_showHidden = *v;
         if (auto v = config["general"]["hidden_last"].value<bool>())
             m_hiddenLast = *v;
+        if (auto v = config["general"]["folders_first"].value<bool>())
+            m_foldersFirst = *v;
         if (auto v = config["general"]["grid_fixed_columns"].value<bool>())
             m_gridFixedColumns = *v;
         if (auto v = config["general"]["right_click_to_edit_path"].value<bool>())
@@ -774,6 +777,11 @@ show_hidden = false
 # group) instead of letting the leading dot put them first.
 hidden_last = false
 
+# List folders before files. Set to false to sort folders and files together
+# by the chosen column, e.g. Modified then shows your newest download first
+# whether it is a file or a folder.
+folders_first = true
+
 # Grid zoom sets a column count and the icons grow and shrink with the
 # window, instead of keeping their size and fitting as many columns as the
 # window allows.
@@ -1081,6 +1089,7 @@ QString ConfigManager::splitOrientation() const { return m_splitOrientation; }
 bool ConfigManager::showHidden() const { return m_showHidden; }
 
 bool ConfigManager::hiddenLast() const { return m_hiddenLast; }
+bool ConfigManager::foldersFirst() const { return m_foldersFirst; }
 bool ConfigManager::gridFixedColumns() const { return m_gridFixedColumns; }
 bool ConfigManager::rightClickToEditPath() const { return m_rightClickToEditPath; }
 bool ConfigManager::singleClickOpensFolders() const { return m_singleClickOpensFolders; }
@@ -1343,6 +1352,11 @@ void ConfigManager::saveSettings(const QVariantMap &settings)
     if (settings.contains("hiddenLast")) {
         m_hiddenLast = settings.value("hiddenLast").toBool();
         general.insert_or_assign("hidden_last", m_hiddenLast);
+    }
+
+    if (settings.contains("foldersFirst")) {
+        m_foldersFirst = settings.value("foldersFirst").toBool();
+        general.insert_or_assign("folders_first", m_foldersFirst);
     }
 
     if (settings.contains("gridFixedColumns")) {

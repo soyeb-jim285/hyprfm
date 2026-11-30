@@ -81,6 +81,7 @@ Window {
     property bool draftDarkMode: true
     property bool draftShowHidden: currentShowHidden
     property bool draftHiddenLast: config.hiddenLast
+    property bool draftFoldersFirst: config.foldersFirst
     property bool draftGridFixedColumns: config.gridFixedColumns
     property bool draftRightClickToEditPath: config.rightClickToEditPath
     property bool draftSingleClickOpensFolders: config.singleClickOpensFolders
@@ -284,6 +285,7 @@ Window {
         draftAutoRefreshIcons = true
         draftShowHidden = false
         draftHiddenLast = false
+        draftFoldersFirst = true
         draftGridFixedColumns = false
         draftRightClickToEditPath = true
         draftSingleClickOpensFolders = false
@@ -342,6 +344,7 @@ Window {
 
             draftShowHidden = currentShowHidden
             draftHiddenLast = config.hiddenLast
+            draftFoldersFirst = config.foldersFirst
             draftGridFixedColumns = config.gridFixedColumns
             draftRightClickToEditPath = config.rightClickToEditPath
             draftSingleClickOpensFolders = config.singleClickOpensFolders
@@ -427,6 +430,7 @@ Window {
             autoRefreshIcons: draftAutoRefreshIcons,
             showHidden: draftShowHidden,
             hiddenLast: draftHiddenLast,
+            foldersFirst: draftFoldersFirst,
             gridFixedColumns: draftGridFixedColumns,
             rightClickToEditPath: draftRightClickToEditPath,
             singleClickOpensFolders: draftSingleClickOpensFolders,
@@ -1105,6 +1109,16 @@ Window {
                 checked: root.draftRememberSortPerFolder
                 onToggled: (value) => {
                     root.draftRememberSortPerFolder = value
+                    root.applySettingsNow()
+                }
+            }
+
+            Q.Toggle {
+                Layout.fillWidth: true
+                label: "List folders before files"
+                checked: root.draftFoldersFirst
+                onToggled: (value) => {
+                    root.draftFoldersFirst = value
                     root.applySettingsNow()
                 }
             }
