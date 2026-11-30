@@ -130,8 +130,9 @@ GridView {
     readonly property int minColumns: 2
     readonly property int maxColumns: 12
     readonly property int minCellWidth: 140
+    readonly property int fixedColumnCount: fittedColumnCount(columnCount)
     readonly property real gridZoomFactor: config.gridFixedColumns
-        ? fittedColumnCount(defaultColumnCount) / effectiveColumnCount
+        ? fittedColumnCount(defaultColumnCount) / fixedColumnCount
         : zoomIconSize / defaultIconSize
 
     function fittedColumnCount(columns) {
@@ -139,10 +140,10 @@ GridView {
     }
 
     readonly property int targetCellSize: config.gridFixedColumns
-        ? Math.floor(width / effectiveColumnCount)
+        ? Math.floor(width / fixedColumnCount)
         : Math.max(1, Math.min(width, Math.round(shownIconSize) + 45))
     readonly property int effectiveColumnCount: config.gridFixedColumns
-        ? fittedColumnCount(columnCount)
+        ? fixedColumnCount
         : Math.max(1, Math.floor(width / targetCellSize))
     readonly property int labelHeight: Math.max(baseLabelHeight, Math.ceil(wrappedNameMetrics.implicitHeight))
     readonly property int baseLabelHeight: 32
