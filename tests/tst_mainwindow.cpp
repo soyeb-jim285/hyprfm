@@ -1885,6 +1885,81 @@ private slots:
         QTRY_COMPARE(app.sessionState->gridColumns(), 12);
     }
 
+    // "Show in folder" (org.freedesktop.FileManager1) opens the file's folder as
+    // a tab and asks the window to select the file. The request comes straight
+    // after the tab opens, before the folder has loaded, so the view has to keep
+    // it until it has.
+    void testRevealPathSelectsTheFileInItsFolder()
+    {
+        App app;
+        QVERIFY(app.load());
+        QTemporaryDir dir;
+        for (const char *name : {"a.txt", "b.txt", "target.txt", "z.txt"}) {
+            QFile f(dir.filePath(QString::fromLatin1(name)));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+        }
+
+        app.tabModel->openPath(dir.path());
+        QVERIFY(QMetaObject::invokeMethod(app.window, "revealPath",
+                                          Q_ARG(QVariant, dir.filePath("target.txt"))));
+
+        auto *container = app.item("primaryFileView");
+        QVERIFY(container);
+        auto *grid = qvariant_cast<QQuickItem *>(container->property("gridViewItem"));
+        QVERIFY(grid);
+        QTRY_COMPARE(app.tabModel->activeTab()->currentPath(), dir.path());
+        QTRY_COMPARE(grid->property("selectedIndices").toList(), QVariantList({2}));
+    }
+
+    // A request from another application normally arrives while HyprFM is not
+    // the active window; the compositor then activates it, and activation asks
+    // the file view for the keyboard. The Properties dialog open at that moment
+    // has to keep it: Escape closes the dialog instead of acting on the view
+    // behind it.
+    void testPropertiesDialogKeepsTheKeyboardWhenTheWindowIsActivated()
+    {
+        App app;
+        QVERIFY(app.load());
+        QTemporaryDir dir;
+        QFile f(dir.filePath("target.txt"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.close();
+
+        QVERIFY(QMetaObject::invokeMethod(app.window, "showPropertiesFor", Q_ARG(QVariant, dir.filePath("target.txt"))));
+        QQuickItem *dialog = app.item("propertiesDialog");
+        QVERIFY(dialog);
+        QTRY_VERIFY(dialog->isVisible());
+
+        // What the window does when it becomes active.
+        QVERIFY(QMetaObject::invokeMethod(app.window, "scheduleActivePaneFocus"));
+        QTest::qWait(300);
+
+        QQuickItem *focused = app.window->activeFocusItem();
+        QVERIFY(focused);
+        QVERIFY2(focused == dialog || dialog->isAncestorOf(focused),
+                 qPrintable(QStringLiteral("focus is on %1").arg(focused->metaObject()->className())));
+        QTest::keyClick(app.window, Qt::Key_Escape);
+        QTRY_VERIFY(!dialog->isVisible());
+    }
+
+    // A tab that already shows the folder is reused, which leaves its pane
+    // exactly as it was: in Recents the folder's files are not in the list at
+    // all. A request from another application brings the folder back first.
+    void testShowActivePaneFolderLeavesRecentsOfAnOpenTab()
+    {
+        App app;
+        QVERIFY(app.load());
+        QTemporaryDir dir;
+        app.tabModel->openPath(dir.path());
+        QTRY_COMPARE(app.tabModel->activeTab()->currentPath(), dir.path());
+
+        app.window->setProperty("primaryPaneIsRecents", true);
+        app.tabModel->openPath(dir.path());
+        QVERIFY(app.window->property("primaryPaneIsRecents").toBool());
+        QVERIFY(QMetaObject::invokeMethod(app.window, "showActivePaneFolder"));
+        QVERIFY(!app.window->property("primaryPaneIsRecents").toBool());
+    }
+
     // Resizing the window changes how many grid columns fit, not the icon
     // size (#61). grid_fixed_columns brings back the old column-count zoom,
     // where the icons stretch with the window instead.

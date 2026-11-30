@@ -747,6 +747,9 @@ FocusScope {
 
             function focusPath(path, reveal) {
                 if (!path || !root.fileModel) return false
+                // An explicit request replaces the default of selecting the first
+                // item once the folder has loaded.
+                autoSelectFirst = false
                 var idx = rowForPath(path)
                 if (idx < 0) {
                     pendingFocusPath = path

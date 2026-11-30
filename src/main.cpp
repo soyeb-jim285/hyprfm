@@ -37,6 +37,7 @@
 #include "services/configmanager.h"
 #include "services/desktopcolorscheme.h"
 #include "services/filepicker.h"
+#include "services/filemanagerservice.h"
 #include "services/themeloader.h"
 #include "services/fileoperations.h"
 #include "services/clipboardmanager.h"
@@ -1398,10 +1399,15 @@ int main(int argc, char *argv[])
     // Raise, focus, and open a path as a tab in the window last used -- for
     // the initial argv path and for paths handed over by a later invocation.
     // Empty path just raises the window.
-    auto openPathInNewTab = [&](const QString &path, const QString &secondaryPath = QString()) {
-        AppWindow *target = lastActiveWindow ? lastActiveWindow
+    // The window new tabs, and requests to show a file, go to.
+    auto targetWindow = [&]() -> AppWindow * {
+        return lastActiveWindow ? lastActiveWindow
             : sessionWindow ? sessionWindow
             : windows.isEmpty() ? nullptr : windows.constLast();
+    };
+
+    auto openPathInNewTab = [&](const QString &path, const QString &secondaryPath = QString()) {
+        AppWindow *target = targetWindow();
         if (!target)
             return;
         if (!path.isEmpty()) {
@@ -1449,6 +1455,64 @@ int main(int argc, char *argv[])
                 QObject::connect(conn, &QLocalSocket::disconnected, conn, &QObject::deleteLater);
             }
         });
+    }
+
+    // org.freedesktop.FileManager1: "Show in folder" and friends, as other
+    // applications call them. Every folder is opened as a tab (an open one is
+    // reused); the last request's item is then selected in the tab that ends up
+    // active, and the view keeps that request until the folder has loaded.
+    // Only the primary instance answers, like the handoff socket above.
+    if (isPrimary) {
+        auto *fileManager = new FileManagerService(&app);
+        // The request handlers below are copied into the connections: they go
+        // out of scope with this block, long before a request arrives. The
+        // lambdas they refer to live as long as main() does.
+        const auto openFolder = [&](const QString &path) {
+            openPathInNewTab(path);
+            if (AppWindow *target = targetWindow())
+                QMetaObject::invokeMethod(target->window, "showActivePaneFolder");
+        };
+        const auto showItems = [&, openFolder](const QStringList &items) {
+            if (items.isEmpty())
+                return;
+            // A folder named twice reuses its tab, so the tab left active is the
+            // one of the last item, which is the one that gets the request.
+            for (const QString &item : items) {
+                const QString folder = FileManagerService::parentOf(item);
+                openFolder(folder.isEmpty() ? item : folder);   // "/" has no folder above it
+            }
+            AppWindow *target = targetWindow();
+            if (target && !FileManagerService::parentOf(items.constLast()).isEmpty())
+                QMetaObject::invokeMethod(target->window, "revealPath", Q_ARG(QVariant, items.constLast()));
+        };
+        const auto showProperties = [&](const QStringList &items) {
+            if (items.isEmpty())
+                return;
+            // The dialog goes over whatever the window shows; there is no folder
+            // to open for it (and in the column view a folder that loads behind
+            // it would take the keyboard back).
+            openPathInNewTab(QString());   // raises the window
+            if (AppWindow *target = targetWindow())
+                QMetaObject::invokeMethod(target->window, "showPropertiesFor", Q_ARG(QVariant, items.constLast()));
+        };
+        const auto showFolders = [openFolder](const QStringList &paths) {
+            for (const QString &path : paths)
+                openFolder(path);
+        };
+        QObject::connect(fileManager, &FileManagerService::foldersRequested, &app, showFolders);
+        QObject::connect(fileManager, &FileManagerService::itemsRequested, &app, showItems);
+        QObject::connect(fileManager, &FileManagerService::propertiesRequested, &app, showProperties);
+        switch (fileManager->registerOnBus()) {
+        case FileManagerService::Registration::Owned:
+            break;
+        case FileManagerService::Registration::Queued:
+            qInfo() << "HyprFM: org.freedesktop.FileManager1 belongs to another file manager; HyprFM takes it over when that one quits";
+            break;
+        case FileManagerService::Registration::Failed:
+            // Normal inside a sandbox that may not own the name (Flatpak default).
+            qInfo() << "HyprFM: could not register org.freedesktop.FileManager1 on the session bus";
+            break;
+        }
     }
 
     // Apply the path this process was launched with (if any) as a new tab on

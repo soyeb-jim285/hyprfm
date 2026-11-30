@@ -625,6 +625,21 @@ ApplicationWindow {
             view.focusPath(path, reveal)
     }
 
+    // A tab that was already open keeps whatever its pane showed (Recents,
+    // search results, a filter) when another application asks for its folder
+    // ("Show in folder", org.freedesktop.FileManager1); go back to the folder.
+    function showActivePaneFolder() {
+        root.setPaneRecents(root.activePane, false)
+        root.clearPaneSearch(root.activePane)
+    }
+
+    // Select a file in the folder the active pane shows. Called right after
+    // that folder was opened as a tab; the view keeps the request until the
+    // folder has loaded.
+    function revealPath(path) {
+        root.focusPathInPane(root.activePane, path, true)
+    }
+
     function subViewFor(view) {
         if (!view)
             return null
@@ -668,6 +683,7 @@ ApplicationWindow {
             && !root.isShown(root.customActionConfirmDialog)
             && !root.isShown(root.terminalPasteConfirmDialog)
             && !root.isShown(root.runExecutableDialog)
+            && !root.isShown(root.propertiesDialog)
             && !(root.quickPreview && root.quickPreview.active)
     }
 
