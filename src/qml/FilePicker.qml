@@ -18,7 +18,9 @@ Window {
     title: (picker.options.title || (saving ? qsTr("Save file") : qsTr("Open file"))) + " — HyprFM"
 
     readonly property bool saving: picker.options.mode === "save"
-    property string viewMode: config.defaultView === "grid" ? "grid" : "detailed"
+    // The view the main window is in (or the configured default when it has
+    // none): the chooser has a grid and a list, and the column view is a list here.
+    property string viewMode: tabModel.activeTab && tabModel.activeTab.viewMode === "grid" ? "grid" : "detailed"
     property bool sidebarVisible: true
     property var selectedPaths: []
     property var history: []    // seeded once below; a binding would rewrite it on navigation
