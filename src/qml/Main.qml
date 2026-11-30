@@ -469,11 +469,10 @@ ApplicationWindow {
             id: paneZoomLabel
             objectName: "viewZoomLabel"
             visible: splitPaneHeader.viewZoomPercent > 0
-            width: visible ? implicitWidth : 0
             anchors.right: parent.right
             anchors.rightMargin: 12
             anchors.verticalCenter: parent.verticalCenter
-            text: qsTr("Zoom %1%").arg(splitPaneHeader.viewZoomPercent)
+            text: splitPaneHeader.viewZoomPercent > 0 ? qsTr("Zoom %1%").arg(splitPaneHeader.viewZoomPercent) : ""
             Accessible.name: qsTr("File view zoom %1%").arg(splitPaneHeader.viewZoomPercent)
             color: Theme.subtext
             font.pointSize: Theme.fontSmall
