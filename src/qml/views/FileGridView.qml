@@ -9,7 +9,7 @@ GridView {
     Accessible.name: compactMode ? qsTr("Compact file view") : "File grid"
 
     property bool compactMode: false
-    property int rowHeight: 28
+    property int rowHeight: Theme.defaultFileRowHeight
     readonly property int minRowHeight: Math.max(22, Math.ceil(Theme.fontNormal * 4 / 3) + 8)
     readonly property int maxRowHeight: 56
     readonly property int rowsPerColumn: Math.max(1, Math.floor(height / cellHeight))
@@ -119,7 +119,7 @@ GridView {
     }
     function resetZoom() {
         if (compactMode)
-            rowHeight = Math.max(minRowHeight, 28)
+            rowHeight = Math.max(minRowHeight, Theme.defaultFileRowHeight)
         else if (config.gridFixedColumns)
             columnCount = defaultColumnCount
         else
@@ -130,11 +130,19 @@ GridView {
     readonly property int minColumns: 2
     readonly property int maxColumns: 12
     readonly property int minCellWidth: 140
+    readonly property real gridZoomFactor: config.gridFixedColumns
+        ? fittedColumnCount(defaultColumnCount) / effectiveColumnCount
+        : zoomIconSize / defaultIconSize
+
+    function fittedColumnCount(columns) {
+        return Math.max(minColumns, Math.min(columns, maxColumns, Math.floor(width / minCellWidth)))
+    }
+
     readonly property int targetCellSize: config.gridFixedColumns
         ? Math.floor(width / effectiveColumnCount)
         : Math.max(1, Math.min(width, Math.round(shownIconSize) + 45))
     readonly property int effectiveColumnCount: config.gridFixedColumns
-        ? Math.max(minColumns, Math.min(columnCount, Math.min(maxColumns, Math.max(1, Math.floor(width / minCellWidth)))))
+        ? fittedColumnCount(columnCount)
         : Math.max(1, Math.floor(width / targetCellSize))
     readonly property int labelHeight: Math.max(baseLabelHeight, Math.ceil(wrappedNameMetrics.implicitHeight))
     readonly property int baseLabelHeight: 32

@@ -69,6 +69,7 @@ QtObject {
     readonly property int fontLarge: Math.max(10, Math.round(baseFontSize + 2))
     readonly property int controlSize: Math.round(32 * uiScale)
     readonly property int compactControlSize: Math.round(28 * uiScale)
+    readonly property int defaultFileRowHeight: 28
     readonly property int titleBarHeight: Math.round(34 * uiScale)
     readonly property int toolbarRowHeight: Math.round(44 * uiScale)
     property bool transparencyEnabled: config.transparencyEnabled

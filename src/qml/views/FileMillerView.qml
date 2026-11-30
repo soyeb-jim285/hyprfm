@@ -57,7 +57,7 @@ FocusScope {
 
     readonly property string currentDirName: currentPath ? fileOps.displayNameForPath(currentPath) : ""
 
-    property int rowHeight: 28
+    property int rowHeight: Theme.defaultFileRowHeight
 
     // Column widths as fractions of the view (preview takes the rest).
     // Mirrored from config so both panes agree; dividers update them live

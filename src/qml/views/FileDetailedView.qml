@@ -45,7 +45,7 @@ FocusScope {
     property bool focusScheduled: false
     property string typeAheadBuffer: ""
 
-    property int rowHeight: 28
+    property int rowHeight: Theme.defaultFileRowHeight
     readonly property int minRowHeight: Math.max(22, Math.ceil(Theme.fontNormal * 4 / 3) + 8)
     readonly property int maxRowHeight: 56
     // Row-height zoom: Ctrl+Wheel over the list (the file container's

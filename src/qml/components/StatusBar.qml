@@ -13,6 +13,7 @@ Rectangle {
         else parts.push(itemSummary || itemCount + " items")
         if (folderCount > 0) parts.push(folderCount + " folders")
         if (selectedSize) parts.push(selectedSize)
+        if (viewZoomPercent > 0) parts.push(viewZoomLabel.text)
         if (diskTotal > 0) {
             parts.push(Quill.Format.bytes(diskFree) + " free of "
                        + Quill.Format.bytes(diskTotal))
@@ -27,6 +28,7 @@ Rectangle {
     property string selectedSize: ""
     property bool selectedSizePending: false
     property string searchStatus: ""
+    property int viewZoomPercent: 0
     // -1 where the location has no filesystem worth reporting (trash, remote,
     // recents). Real numbers, not int: a disk is bigger than 2 GiB.
     property real diskFree: -1
@@ -53,7 +55,7 @@ Rectangle {
         }
     }
 
-    height: 28
+    implicitHeight: Math.max(28, viewZoomLabel.visible ? viewZoomLabel.implicitHeight + 4 : 0)
     color: Theme.mantle
     clip: false
 
@@ -137,6 +139,7 @@ Rectangle {
         Text {
             Layout.fillWidth: true
             visible: !statusBar.showLoading
+            elide: Text.ElideRight
             text: {
                 if (statusBar.itemSummary !== "") return statusBar.itemSummary
                 const files = statusBar.itemCount - statusBar.folderCount
@@ -161,6 +164,16 @@ Rectangle {
             color: Theme.accent
             font.pointSize: Theme.fontSmall
             verticalAlignment: Text.AlignVCenter
+        }
+
+        Text {
+            id: viewZoomLabel
+            objectName: "viewZoomLabel"
+            visible: statusBar.viewZoomPercent > 0
+            text: qsTr("Zoom %1%").arg(statusBar.viewZoomPercent)
+            Accessible.name: qsTr("File view zoom %1%").arg(statusBar.viewZoomPercent)
+            color: Theme.subtext
+            font.pointSize: Theme.fontSmall
         }
 
         // Disk usage, the way Dolphin shows it: the text sits on the bar

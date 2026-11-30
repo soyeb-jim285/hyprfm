@@ -1077,7 +1077,7 @@ Window {
                 from: 22
                 to: 56
                 stepSize: 1
-                value: sessionState.rowHeightDetailed > 0 ? sessionState.rowHeightDetailed : 28
+                value: sessionState.rowHeightDetailed > 0 ? sessionState.rowHeightDetailed : Theme.defaultFileRowHeight
                 onMoved: (value) => {
                     sessionState.rowHeightDetailed = Math.round(value)
                     sessionState.applyZoomToAllPanes()
@@ -1091,7 +1091,7 @@ Window {
                 from: 22
                 to: 56
                 stepSize: 1
-                value: sessionState.rowHeightMiller > 0 ? sessionState.rowHeightMiller : 28
+                value: sessionState.rowHeightMiller > 0 ? sessionState.rowHeightMiller : Theme.defaultFileRowHeight
                 onMoved: (value) => {
                     sessionState.rowHeightMiller = Math.round(value)
                     sessionState.applyZoomToAllPanes()
@@ -1105,7 +1105,7 @@ Window {
                 from: 22
                 to: 56
                 stepSize: 1
-                value: sessionState.rowHeightCompact > 0 ? sessionState.rowHeightCompact : 28
+                value: sessionState.rowHeightCompact > 0 ? sessionState.rowHeightCompact : Theme.defaultFileRowHeight
                 onMoved: (value) => {
                     sessionState.rowHeightCompact = Math.round(value)
                     sessionState.applyZoomToAllPanes()

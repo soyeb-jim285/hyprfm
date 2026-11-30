@@ -333,7 +333,8 @@ install is needed there.
 
 Mouse and touchpad wheel input, independent preview zoom, Compact's sideways
 scrolling, extra-pane transfers, and terminal-aware key routing work across
-views. Pane shortcuts leave editors and dialogs alone. Closing the active extra
+views. File-view zoom is shown in the status bar or in each split pane's header.
+Pane shortcuts leave editors and dialogs alone. Closing the active extra
 pane keeps its folder and file selection, and reopening the terminal follows the
 active folder. Explicit shortcut customizations remain in effect.
 

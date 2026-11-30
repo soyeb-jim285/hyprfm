@@ -35,6 +35,13 @@ Item {
     readonly property var compactViewItem: compactLoader.item
     readonly property var computerViewItem: computerLoader.item
     readonly property var interfaceZoom: interfaceZoomControls
+    readonly property int viewZoomPercent: {
+        const view = activeView()
+        if (showComputer || !view) return 0
+        if (viewMode === "grid") return Math.round(view.gridZoomFactor * 100)
+        const defaultHeight = Math.max(Theme.defaultFileRowHeight, view.minRowHeight)
+        return Math.round(100 * Math.max(view.rowHeight, view.minRowHeight) / defaultHeight)
+    }
 
     InterfaceZoom {
         id: interfaceZoomControls
