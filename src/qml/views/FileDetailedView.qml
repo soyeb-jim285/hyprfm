@@ -337,6 +337,27 @@ FocusScope {
         listView.positionViewAtIndex(next, ListView.Contain)
     }
 
+    // PageUp / PageDown: move the cursor one screenful (less one row of
+    // overlap, so the last row you saw stays visible) and scroll the view by
+    // as much, so the cursor keeps its height in the viewport, as GTK file
+    // managers and browsers do. Without a cursor it starts from the last
+    // selected row, as Up/Down do, and without a selection from the top row
+    // on screen.
+    function movePage(direction, extend) {
+        if (listView.count <= 0)
+            return
+
+        var rows = Math.max(1, Math.floor(listView.height / rowHeight) - 1)
+        var start = cursorIndex >= 0 ? cursorIndex
+            : (selectedIndices.length > 0 ? selectedIndices[selectedIndices.length - 1]
+                                          : Math.max(0, listView.indexAt(0, listView.contentY)))
+        var viewBefore = listView.contentY
+        moveSelectionTo(start + direction * rows, extend)
+        listView.contentY = wheelScroller.boundedContentY(viewBefore + (cursorIndex - start) * rowHeight)
+        // Keeps the cursor in view when it was not (it started out of sight).
+        listView.positionViewAtIndex(cursorIndex, ListView.Contain)
+    }
+
     Timer {
         id: typeAheadTimer
         interval: 1000
@@ -983,6 +1004,15 @@ FocusScope {
                 }
                 if (config.keyEventMatches("open", event.key, event.modifiers)) {
                     root.activateCurrentSelection()
+                    event.accepted = true
+                    return
+                }
+                // After the configurable shortcuts, so a rebound Open still wins.
+                // Ctrl+PageUp/PageDown stay with the tab-switching shortcuts.
+                if ((event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown)
+                        && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
+                    root.movePage(event.key === Qt.Key_PageDown ? 1 : -1,
+                                  event.modifiers & Qt.ShiftModifier)
                     event.accepted = true
                     return
                 }

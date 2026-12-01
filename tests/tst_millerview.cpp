@@ -1,5 +1,6 @@
 // Headless interaction test for the Miller view's draggable column dividers.
 #include <QTest>
+#include <QWheelEvent>
 #include <QQmlComponent>
 #include <memory>
 #include "viewharness.h"
@@ -34,6 +35,113 @@ class TestMillerView : public QObject
     };
 
 private slots:
+    // PageUp / PageDown move the cursor of the current column one screenful
+    // (less a row of overlap) and keep it at the same height in the viewport.
+    // Shift extends the selection; Ctrl+PageUp/PageDown belong to the tab
+    // shortcuts.
+    void testPageKeysMoveTheCurrentColumnByAScreenful()
+    {
+        MillerHarness h;
+        QStringList many;
+        for (int i = 0; i < 200; ++i)
+            many << QString("f%1.txt").arg(i, 3, 10, QLatin1Char('0'));
+        h.files.createFiles(many);
+        QVERIFY(h.loadMiller());
+        QQuickItem *column = h.item("millerCurrentColumn");
+        QVERIFY(column);
+        column->forceActiveFocus();
+
+        const int rowH = h.view.rootObject()->property("rowHeight").toInt();
+        const int page = qMax(1, int(column->height() / rowH) - 1);
+        const int count = h.model->rowCount();
+        QVERIFY(count > 6 * page);
+        auto cursor = [&] { return column->property("cursorIndex").toInt(); };
+        auto top = [&] { return column->property("contentY").toReal(); };
+
+        QTest::keyClick(&h.view, Qt::Key_PageDown);
+        QCOMPARE(cursor(), page);
+        QCOMPARE(top(), qreal(page * rowH));
+        QTest::keyClick(&h.view, Qt::Key_PageDown);
+        QCOMPARE(cursor(), 2 * page);
+        QTest::keyClick(&h.view, Qt::Key_PageUp);
+        QCOMPARE(cursor(), page);
+
+        for (int i = 0; i < 5; ++i)
+            QTest::keyClick(&h.view, Qt::Key_Down);
+        const qreal offset = cursor() * rowH - top();
+        QTest::keyClick(&h.view, Qt::Key_PageDown);
+        QCOMPARE(cursor() * rowH - top(), offset);
+
+        const int before = cursor();
+        const qreal scrolled = top();
+        QTest::keyClick(&h.view, Qt::Key_PageDown, Qt::ControlModifier);
+        QCOMPARE(cursor(), before);
+        QCOMPARE(top(), scrolled);
+
+        QTest::keyClick(&h.view, Qt::Key_Home);
+        QCOMPARE(cursor(), 0);
+        QTest::keyClick(&h.view, Qt::Key_PageDown, Qt::ShiftModifier);
+        QCOMPARE(cursor(), page);
+        QCOMPARE(column->property("selectedIndices").toList().size(), page + 1);
+
+        for (int i = 0; i < count / page + 2; ++i)
+            QTest::keyClick(&h.view, Qt::Key_PageDown);
+        QCOMPARE(cursor(), count - 1);
+        for (int i = 0; i < count / page + 2; ++i)
+            QTest::keyClick(&h.view, Qt::Key_PageUp);
+        QCOMPARE(cursor(), 0);
+
+        // With a selection and no cursor (a rubber band on a fresh view), paging
+        // goes on from the last selected item, as Up/Down do.
+        column->setProperty("selectedIndices", QVariantList({3}));
+        column->setProperty("cursorIndex", -1);
+        QTest::keyClick(&h.view, Qt::Key_PageDown);
+        QCOMPARE(cursor(), 3 + page);
+
+        // With neither a cursor nor a selection, paging starts from the top row
+        // on screen, wherever the view is scrolled to.
+        column->setProperty("selectedIndices", QVariantList());
+        column->setProperty("cursorIndex", -1);
+        column->setProperty("contentY", qreal(10 * rowH));
+        QTest::keyClick(&h.view, Qt::Key_PageDown);
+        QCOMPARE(cursor(), 10 + page);
+    }
+
+    // A page key during a touchpad glide takes over: the glide must not carry
+    // on afterwards and move the view away from the cursor it just placed.
+    void testPageKeyDuringAWheelGlideTakesOver()
+    {
+        MillerHarness h;
+        QStringList many;
+        for (int i = 0; i < 200; ++i)
+            many << QString("f%1.txt").arg(i, 3, 10, QLatin1Char('0'));
+        h.files.createFiles(many);
+        QVERIFY(h.loadMiller());
+        QQuickItem *column = h.item("millerCurrentColumn");
+        QVERIFY(column);
+        column->forceActiveFocus();
+        const int rowH = h.view.rootObject()->property("rowHeight").toInt();
+        auto top = [&] { return column->property("contentY").toReal(); };
+
+        const QPoint pos = column->mapToScene(QPointF(column->width() / 2, column->height() / 2)).toPoint();
+        for (int i = 0; i < 5; ++i) {
+            QWheelEvent ev(pos, h.view.mapToGlobal(pos), QPoint(0, -12), QPoint(0, -140),
+                           Qt::NoButton, Qt::NoModifier, Qt::ScrollUpdate, false);
+            QCoreApplication::sendEvent(&h.view, &ev);
+            QTest::qWait(16);
+        }
+        // The swipe is over and the glide is running: wait for it to get going
+        // rather than for a fixed time, which a loaded machine can overshoot.
+        QTRY_VERIFY_WITH_TIMEOUT(top() > 100, 3000);
+
+        QTest::keyClick(&h.view, Qt::Key_PageDown);
+        const qreal placed = top();
+        const int cursor = column->property("cursorIndex").toInt();
+        QTest::qWait(1500);
+        QCOMPARE(top(), placed);   // the glide did not carry on
+        QVERIFY(cursor * rowH >= top() && cursor * rowH < top() + column->height());
+    }
+
     void testLeftDividerDragChangesParentFraction()
     {
         MillerHarness h;

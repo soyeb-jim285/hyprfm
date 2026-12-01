@@ -74,6 +74,83 @@ private slots:
         Q_UNUSED(before);
     }
 
+    // PageUp/PageDown move the cursor one screenful (less a row of overlap) and
+    // keep it at the same height in the viewport. Shift extends the selection;
+    // Ctrl+PageUp/PageDown are left to the tab shortcuts.
+    void testPageKeysMoveByAScreenful()
+    {
+        Harness h;
+        QStringList many;
+        for (int i = 0; i < 200; ++i)
+            many << QString("f%1.txt").arg(i, 3, 10, QLatin1Char('0'));
+        h.files.createFiles(many);
+        QVERIFY(h.load());
+        QQuickItem *root = h.view.rootObject();
+        QQuickItem *list = root->findChild<QQuickItem *>("listView");
+        QVERIFY(list);
+        list->forceActiveFocus();
+
+        const int rowH = root->property("rowHeight").toInt();
+        const int page = qMax(1, int(list->height() / rowH) - 1);
+        const int count = h.model->rowCount();
+        QVERIFY(count > 6 * page);
+        auto cursor = [&] { return root->property("cursorIndex").toInt(); };
+        auto top = [&] { return list->property("contentY").toReal(); };
+
+        // With no cursor yet, a page is measured from the top visible row.
+        QTest::keyClick(&h.view, Qt::Key_PageDown);
+        QCOMPARE(cursor(), page);
+        QCOMPARE(top(), qreal(page * rowH));
+        QTest::keyClick(&h.view, Qt::Key_PageDown);
+        QCOMPARE(cursor(), 2 * page);
+        QTest::keyClick(&h.view, Qt::Key_PageUp);
+        QCOMPARE(cursor(), page);
+
+        // The cursor row keeps its place on screen across a page jump.
+        for (int i = 0; i < 5; ++i)
+            QTest::keyClick(&h.view, Qt::Key_Down);
+        const qreal offset = cursor() * rowH - top();
+        QTest::keyClick(&h.view, Qt::Key_PageDown);
+        QCOMPARE(cursor() * rowH - top(), offset);
+
+        // Ctrl+PageDown belongs to the tab shortcuts: the list must not move.
+        const int before = cursor();
+        const qreal scrolled = list->property("contentY").toReal();
+        QTest::keyClick(&h.view, Qt::Key_PageDown, Qt::ControlModifier);
+        QCOMPARE(cursor(), before);
+        QCOMPARE(list->property("contentY").toReal(), scrolled);
+
+        // Shift extends the selection by a page.
+        QTest::keyClick(&h.view, Qt::Key_Home);
+        QCOMPARE(cursor(), 0);
+        QTest::keyClick(&h.view, Qt::Key_PageDown, Qt::ShiftModifier);
+        QCOMPARE(cursor(), page);
+        QCOMPARE(root->property("selectedIndices").toList().size(), page + 1);
+
+        // Clamps at both ends.
+        for (int i = 0; i < count / page + 2; ++i)
+            QTest::keyClick(&h.view, Qt::Key_PageDown);
+        QCOMPARE(cursor(), count - 1);
+        for (int i = 0; i < count / page + 2; ++i)
+            QTest::keyClick(&h.view, Qt::Key_PageUp);
+        QCOMPARE(cursor(), 0);
+
+        // With a selection and no cursor (a rubber band on a fresh view), paging
+        // goes on from the last selected item, as Up/Down do.
+        root->setProperty("selectedIndices", QVariantList({3}));
+        root->setProperty("cursorIndex", -1);
+        QTest::keyClick(&h.view, Qt::Key_PageDown);
+        QCOMPARE(cursor(), 3 + page);
+
+        // With neither a cursor nor a selection, paging starts from the top row
+        // on screen, wherever the view is scrolled to.
+        root->setProperty("selectedIndices", QVariantList());
+        root->setProperty("cursorIndex", -1);
+        list->setProperty("contentY", qreal(10 * rowH));
+        QTest::keyClick(&h.view, Qt::Key_PageDown);
+        QCOMPARE(cursor(), 10 + page);
+    }
+
     void testHoverSetsResizeCursorOnGrip()
     {
         Harness h;
