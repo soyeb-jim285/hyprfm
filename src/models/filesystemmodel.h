@@ -83,6 +83,9 @@ public:
 
     Q_INVOKABLE void setRootPath(const QString &path);
     void setHiddenLast(bool last);
+    // List folders before files (the default). Off sorts them together by the
+    // chosen column, so e.g. Modified interleaves folders and files by date.
+    void setFoldersFirst(bool first);
     Q_INVOKABLE void setShowHidden(bool show);
     Q_INVOKABLE QString filePath(int row) const;
     Q_INVOKABLE bool isDir(int row) const;
@@ -224,6 +227,7 @@ private:
     QString m_entryPrefix;  // m_rootPath as an absolute path ending in '/'
     bool m_showHidden = false;
     bool m_hiddenLast = false;
+    bool m_foldersFirst = true;
     QList<Entry> m_entries;
     QList<QVariantMap> m_remoteEntries;
     QSet<QString> m_remotePropertiesPending;
