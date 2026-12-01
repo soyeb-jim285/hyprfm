@@ -343,7 +343,8 @@ too. `hyprfm <folder> <folder>` opens the two side by side in a split view,
 reusing a tab already showing that pair.
 
 Only the first window keeps the saved session (tabs + window geometry);
-additional windows start fresh and leave it untouched.
+additional windows start at Home (or at the path given with `-n`), in the view
+and at the zoom the session was left in, and leave the session untouched.
 
 Home (toolbar button, shortcut or sidebar entry) closes an open split and
 shows Home across the full window.

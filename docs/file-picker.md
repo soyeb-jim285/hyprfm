@@ -52,9 +52,12 @@ checkbox/combo options, overwrite confirmation and unique names for SaveFiles.
 The chooser rejects virtual/network URIs that cannot be returned as local files.
 The chooser is a resizable 980×640 dialog (minimum 620×400), using HyprFM's
 existing toolbar, sidebar, file views and Quill controls. It follows the
-configured theme, typography and sidebar side. Split view, tabs and file-manager
-settings are hidden in chooser mode. New strings use `qsTr` / `tr`, following
-the application's English source strings.
+configured theme, typography and sidebar side. It opens in the view (grid or
+list) and at the zoom the main window was last left in, read from `session.json`
+without changing it, so a choice made inside the dialog applies to that dialog
+only. Split view, tabs and file-manager settings are hidden in chooser mode.
+New strings use `qsTr` / `tr`, following the application's English source
+strings.
 
 When KF6WindowSystem is available (already an optional HyprFM dependency), the
 chooser imports the portal's Wayland/X11 parent before mapping the window.

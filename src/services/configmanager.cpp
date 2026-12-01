@@ -762,7 +762,8 @@ auto_refresh_icons = true
 # UI font family. Empty = the desktop's UI font.
 font_family = ""
 
-# View for new tabs: "grid" | "detailed" | "miller"
+# View of the first tab when there is no saved session to restore (new tabs
+# copy the view of the current one): "grid" | "detailed" | "miller"
 default_view = "grid"
 
 # Split view orientation when opening a folder in split: "vertical" | "horizontal"
