@@ -84,6 +84,7 @@ Window {
     property bool draftGridFixedColumns: config.gridFixedColumns
     property bool draftRightClickToEditPath: config.rightClickToEditPath
     property bool draftSingleClickOpensFolders: config.singleClickOpensFolders
+    property bool draftRestoreTabs: config.restoreTabs
     property bool draftBuiltinTerminal: config.builtinTerminal
     property string draftTerminalFontFamily: config.terminalFontFamily
     property real draftTerminalFontSize: config.terminalFontSize
@@ -287,6 +288,7 @@ Window {
         draftGridFixedColumns = false
         draftRightClickToEditPath = true
         draftSingleClickOpensFolders = false
+        draftRestoreTabs = true
         draftBuiltinTerminal = false
         draftTerminalFontFamily = ""
         draftTerminalFontSize = 0
@@ -345,6 +347,7 @@ Window {
             draftGridFixedColumns = config.gridFixedColumns
             draftRightClickToEditPath = config.rightClickToEditPath
             draftSingleClickOpensFolders = config.singleClickOpensFolders
+            draftRestoreTabs = config.restoreTabs
             draftBuiltinTerminal = config.builtinTerminal
             draftTerminalFontFamily = config.terminalFontFamily
             draftTerminalFontSize = config.terminalFontSize
@@ -430,6 +433,7 @@ Window {
             gridFixedColumns: draftGridFixedColumns,
             rightClickToEditPath: draftRightClickToEditPath,
             singleClickOpensFolders: draftSingleClickOpensFolders,
+            restoreTabs: draftRestoreTabs,
             builtinTerminal: draftBuiltinTerminal,
             terminalFontFamily: draftTerminalFontFamily,
             terminalFontSize: draftTerminalFontSize,
@@ -780,6 +784,16 @@ Window {
                 checked: root.draftSingleClickOpensFolders
                 onToggled: (value) => {
                     root.draftSingleClickOpensFolders = value
+                    root.applySettingsNow()
+                }
+            }
+
+            Q.Toggle {
+                Layout.fillWidth: true
+                label: "Reopen tabs from the last session"
+                checked: root.draftRestoreTabs
+                onToggled: (value) => {
+                    root.draftRestoreTabs = value
                     root.applySettingsNow()
                 }
             }

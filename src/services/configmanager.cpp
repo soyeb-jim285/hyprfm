@@ -348,6 +348,7 @@ void ConfigManager::setDefaults()
     m_gridFixedColumns = false;
     m_rightClickToEditPath = true;
     m_singleClickOpensFolders = false;
+    m_restoreTabs = true;
     m_builtinTerminal = false;
     m_terminalFontFamily.clear();
     m_terminalFontSize = 0;
@@ -471,6 +472,8 @@ void ConfigManager::loadConfig()
             m_rightClickToEditPath = *v;
         if (auto v = config["general"]["single_click_opens_folders"].value<bool>())
             m_singleClickOpensFolders = *v;
+        if (auto v = config["general"]["restore_tabs"].value<bool>())
+            m_restoreTabs = *v;
         if (auto v = config["general"]["builtin_terminal"].value<bool>())
             m_builtinTerminal = *v;
         if (auto v = config["terminal"]["font_family"].value<std::string>())
@@ -788,6 +791,11 @@ right_click_to_edit_path = true
 # open on double-click; Ctrl/Shift+click still selects.
 single_click_opens_folders = false
 
+# Reopen the tabs of the last session when HyprFM starts. Set to false to start
+# at Home (or the folder given on the command line) instead; the window size
+# and zoom are still restored.
+restore_tabs = true
+
 # Open in Terminal (menu and shortcut) uses the terminal panel at the bottom
 # of the window instead of $TERMINAL. The panel itself toggles with F4.
 builtin_terminal = false
@@ -1084,6 +1092,7 @@ bool ConfigManager::hiddenLast() const { return m_hiddenLast; }
 bool ConfigManager::gridFixedColumns() const { return m_gridFixedColumns; }
 bool ConfigManager::rightClickToEditPath() const { return m_rightClickToEditPath; }
 bool ConfigManager::singleClickOpensFolders() const { return m_singleClickOpensFolders; }
+bool ConfigManager::restoreTabs() const { return m_restoreTabs; }
 bool ConfigManager::builtinTerminal() const { return m_builtinTerminal; }
 bool ConfigManager::dependencyStartupCheck() const { return m_dependencyStartupCheck; }
 QString ConfigManager::sortBy() const { return m_sortBy; }
@@ -1358,6 +1367,11 @@ void ConfigManager::saveSettings(const QVariantMap &settings)
     if (settings.contains("singleClickOpensFolders")) {
         m_singleClickOpensFolders = settings.value("singleClickOpensFolders").toBool();
         general.insert_or_assign("single_click_opens_folders", m_singleClickOpensFolders);
+    }
+
+    if (settings.contains("restoreTabs")) {
+        m_restoreTabs = settings.value("restoreTabs").toBool();
+        general.insert_or_assign("restore_tabs", m_restoreTabs);
     }
 
     if (settings.contains("builtinTerminal")) {
