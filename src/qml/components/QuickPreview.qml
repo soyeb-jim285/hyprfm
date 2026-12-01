@@ -573,15 +573,19 @@ Item {
     readonly property real mediaAspectRatio: {
         if (root.isVideo && videoPreview && videoPreview.aspectRatio > 0)
             return videoPreview.aspectRatio
-        if (root.isImage && visualPreview && visualPreview.implicitWidth > 0 && visualPreview.implicitHeight > 0)
+        if (root.isImage && visualPreview && visualPreview.status === Image.Ready
+                && visualPreview.implicitWidth > 0 && visualPreview.implicitHeight > 0)
             return visualPreview.implicitWidth / visualPreview.implicitHeight
-        if (root.fileMetadata && root.fileMetadata["Resolution"]) {
-            var parts = String(root.fileMetadata["Resolution"]).toLowerCase().split("x")
-            if (parts.length === 2) {
-                var w = parseFloat(parts[0].trim())
-                var h = parseFloat(parts[1].trim())
-                if (w > 0 && h > 0)
-                    return w / h
+        if (root.fileMetadata) {
+            var res = root.fileMetadata["Dimensions"] || root.fileMetadata["Resolution"]
+            if (res) {
+                var parts = String(res).toLowerCase().split("x")
+                if (parts.length === 2) {
+                    var w = parseFloat(parts[0].trim())
+                    var h = parseFloat(parts[1].trim())
+                    if (w > 0 && h > 0)
+                        return w / h
+                }
             }
         }
         return 0
@@ -592,16 +596,17 @@ Item {
 
     readonly property real targetCardWidth: {
         if ((root.isImage || root.isVideo) && root.mediaAspectRatio > 0) {
-            var maxW = Math.max(700, root.width * 0.92)
+            var maxW = Math.min(1280, Math.max(700, root.width * 0.92))
             var maxH = Math.max(480, root.height * 0.88)
             var chromeH = 150
-            var sidebarW = 344
+            var sidebarW = 352
 
-            var availH = maxH - chromeH
-            var targetPreviewW = availH * root.mediaAspectRatio
+            var availW = Math.max(240, maxW - sidebarW)
+            var availH = Math.max(240, maxH - chromeH)
+            var targetPreviewW = Math.min(availW, availH * root.mediaAspectRatio)
             var targetW = targetPreviewW + sidebarW
 
-            return Math.max(720, Math.min(maxW, Math.min(1280, targetW)))
+            return Math.max(720, Math.min(maxW, targetW))
         }
         return defaultCardWidth
     }
@@ -610,13 +615,13 @@ Item {
         if ((root.isImage || root.isVideo) && root.mediaAspectRatio > 0) {
             var maxH = Math.max(480, root.height * 0.88)
             var chromeH = 150
-            var sidebarW = 344
+            var sidebarW = 352
 
-            var previewW = targetCardWidth - sidebarW
+            var previewW = Math.max(240, targetCardWidth - sidebarW)
             var targetPreviewH = previewW / root.mediaAspectRatio
             var targetH = targetPreviewH + chromeH
 
-            return Math.max(440, Math.min(maxH, targetH))
+            return Math.max(Math.min(maxH, 560), Math.min(maxH, targetH))
         }
         return defaultCardHeight
     }
@@ -856,8 +861,12 @@ Item {
                             id: visualPreview
                             anchors.fill: parent
                             visible: root.hasVisualPreview && !root.isVideo
-                            source: root.visualSource
-                            sourceSize: Qt.size(width, height)
+                            source: (root.hasVisualPreview && !root.isVideo) ? root.visualSource : ""
+                            // Keep sourceSize decoupled from the animated card dimensions so
+                            // resize transitions do not re-decode the image on every frame.
+                            sourceSize: Qt.size(
+                                Math.min(2560, Math.max(960, Math.round(root.width))),
+                                Math.min(1440, Math.max(720, Math.round(root.height))))
                             fillMode: Image.PreserveAspectFit
                             asynchronous: true
                             smooth: true
