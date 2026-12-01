@@ -1885,6 +1885,85 @@ private slots:
         QTRY_COMPARE(app.sessionState->gridColumns(), 12);
     }
 
+    // The file chooser has no tab, so it keeps the header's sort itself: a click
+    // on a column sorts the model and the header shows it, and a second click
+    // on the same column flips the direction.
+    void testPickerHeaderShowsTheSortItApplied()
+    {
+        App app;
+        QTemporaryDir dir;
+        for (const auto &[name, bytes] : {std::pair{"a.txt", 1}, std::pair{"b.txt", 1000}}) {
+            QFile f(dir.filePath(QString::fromLatin1(name)));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray(bytes, 'x'));
+        }
+        QVERIFY(app.load(QJsonObject{{"mode", "open"}, {"current_folder", dir.path()}}));
+        auto *fs = qobject_cast<FileSystemModel *>(app.picker->sourceModel());
+        QVERIFY(fs);
+        auto firstRow = [&] { return fs->data(fs->index(0, 0), FileSystemModel::FileNameRole).toString(); };
+        QTRY_COMPARE(fs->rowCount(), 2);
+        app.window->setProperty("viewMode", QStringLiteral("detailed"));
+        QQuickItem *container = app.item("pickerFiles");
+        QVERIFY(container);
+        QTRY_VERIFY(qvariant_cast<QQuickItem *>(container->property("detailedViewItem")));
+        QQuickItem *detailed = qvariant_cast<QQuickItem *>(container->property("detailedViewItem"));
+        QCOMPARE(detailed->property("sortColumn").toString(), QStringLiteral("name"));
+
+        QVERIFY(QMetaObject::invokeMethod(detailed, "clickHeader", Q_ARG(QVariant, QStringLiteral("size"))));
+        QCOMPARE(detailed->property("sortColumn").toString(), QStringLiteral("size"));
+        QCOMPARE(detailed->property("sortAscending").toBool(), true);
+        const QString afterFirstClick = firstRow();
+        QVERIFY(QMetaObject::invokeMethod(detailed, "clickHeader", Q_ARG(QVariant, QStringLiteral("size"))));
+        QCOMPARE(detailed->property("sortAscending").toBool(), false);
+        // The second click sorted the model the other way round.
+        QTRY_VERIFY2(firstRow() != afterFirstClick, qPrintable(firstRow()));
+    }
+
+    // The list header shows the sort that is applied. It used to keep its own
+    // state, changed only by header clicks, so entering a folder with a
+    // different sort left a stale arrow and the next click looked like a no-op.
+    void testDetailedHeaderFollowsTheTabSort()
+    {
+        App app;
+        QVERIFY(app.load());
+        QQuickItem *container = app.item("primaryFileView");
+        QVERIFY(container);
+        app.tabModel->activeTab()->setViewMode(QStringLiteral("detailed"));
+        QTRY_VERIFY(qvariant_cast<QQuickItem *>(container->property("detailedViewItem")));
+        QQuickItem *detailed = qvariant_cast<QQuickItem *>(container->property("detailedViewItem"));
+
+        app.tabModel->activeTab()->setSortBy(QStringLiteral("modified"));
+        app.tabModel->activeTab()->setSortAscending(false);
+        QTRY_COMPARE(detailed->property("sortColumn").toString(), QStringLiteral("modified"));
+        QCOMPARE(detailed->property("sortAscending").toBool(), false);
+
+        // A header click goes through the container to the tab and back.
+        QVERIFY(QMetaObject::invokeMethod(detailed, "clickHeader", Q_ARG(QVariant, QStringLiteral("modified"))));
+        QCOMPARE(app.tabModel->activeTab()->sortBy(), QStringLiteral("modified"));
+        QCOMPARE(app.tabModel->activeTab()->sortAscending(), true);
+        QCOMPARE(detailed->property("sortAscending").toBool(), true);
+
+        // Clicking another column: the view only asks, and shows the new sort
+        // once the tab has it.
+        QVERIFY(QMetaObject::invokeMethod(detailed, "clickHeader", Q_ARG(QVariant, QStringLiteral("size"))));
+        QCOMPARE(app.tabModel->activeTab()->sortBy(), QStringLiteral("size"));
+        QCOMPARE(detailed->property("sortColumn").toString(), QStringLiteral("size"));
+
+        // Entering a folder with another sort (its remembered one, or the
+        // default from the settings) changes the tab's sort from elsewhere;
+        // the header has to follow it after those clicks.
+        app.tabModel->activeTab()->setSortBy(QStringLiteral("modified"));
+        app.tabModel->activeTab()->setSortAscending(false);
+        QTRY_COMPARE(detailed->property("sortColumn").toString(), QStringLiteral("modified"));
+        QTRY_COMPARE(detailed->property("sortAscending").toBool(), false);
+
+        // And the next click acts on what the header shows: it flips the
+        // direction and the tab follows.
+        QVERIFY(QMetaObject::invokeMethod(detailed, "clickHeader", Q_ARG(QVariant, QStringLiteral("modified"))));
+        QCOMPARE(app.tabModel->activeTab()->sortAscending(), true);
+        QCOMPARE(detailed->property("sortAscending").toBool(), true);
+    }
+
     // Resizing the window changes how many grid columns fit, not the icon
     // size (#61). grid_fixed_columns brings back the old column-count zoom,
     // where the icons stretch with the window instead.
