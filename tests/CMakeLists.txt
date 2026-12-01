@@ -137,6 +137,25 @@ target_link_libraries(tst_detailedview PRIVATE Qt6::Test Qt6::Core Qt6::Gui Qt6:
 add_dependencies(tst_detailedview hyprfm)
 add_test(NAME tst_detailedview COMMAND tst_detailedview)
 
+add_executable(tst_gridview tst_gridview.cpp viewharness.h
+    ${CMAKE_SOURCE_DIR}/src/services/configmanager.cpp
+    ${CMAKE_SOURCE_DIR}/src/services/themeloader.cpp
+    ${CMAKE_SOURCE_DIR}/src/models/filesystemmodel.cpp
+    ${CMAKE_SOURCE_DIR}/src/services/xdgtrash.cpp
+    ${CMAKE_SOURCE_DIR}/src/services/gitstatusservice.cpp
+)
+target_include_directories(tst_gridview PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/src/third_party
+)
+target_compile_definitions(tst_gridview PRIVATE
+    TEST_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+    TEST_MODULE_DIR="${CMAKE_BINARY_DIR}/src"
+)
+target_link_libraries(tst_gridview PRIVATE Qt6::Test Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Concurrent PkgConfig::GIO)
+add_dependencies(tst_gridview hyprfm)
+add_test(NAME tst_gridview COMMAND tst_gridview)
+
 add_executable(tst_millerview tst_millerview.cpp viewharness.h
     ${CMAKE_SOURCE_DIR}/src/services/configmanager.cpp
     ${CMAKE_SOURCE_DIR}/src/services/themeloader.cpp
@@ -247,7 +266,7 @@ add_test(NAME tst_mainwindow COMMAND tst_mainwindow)
 
 # The view harnesses assert pixel geometry of a 900x600 window; a tiling
 # compositor would resize a real window, so keep them on the offscreen QPA.
-set_tests_properties(tst_detailedview tst_millerview tst_viewcontextmenu tst_toolbar tst_mainwindow PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+set_tests_properties(tst_detailedview tst_gridview tst_millerview tst_viewcontextmenu tst_toolbar tst_mainwindow PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 add_executable(tst_devicemodel tst_devicemodel.cpp
     ${CMAKE_SOURCE_DIR}/src/models/devicemodel.cpp

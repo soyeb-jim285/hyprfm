@@ -190,6 +190,27 @@ GridView {
         positionViewAtIndex(next, GridView.Contain)
     }
 
+    // PageUp / PageDown: move the cursor one screenful of rows (less one row
+    // of overlap), in the same column as Up/Down keep it, and scroll the view
+    // by as many rows, so the cursor keeps its height in the viewport. Without
+    // a cursor it starts from the last selected item, as Up/Down do, and
+    // without a selection from the top row on screen.
+    function movePage(direction, extend) {
+        if (count <= 0)
+            return
+
+        var cols = effectiveColumnCount
+        var rows = Math.max(1, Math.floor(height / cellHeight) - 1)
+        var start = cursorIndex >= 0 ? cursorIndex
+            : (selectedIndices.length > 0 ? selectedIndices[selectedIndices.length - 1]
+                                          : Math.max(0, indexAt(0, contentY)))
+        var viewBefore = contentY
+        moveSelectionTo(start + direction * rows * cols, extend)
+        contentY = wheelScroller.boundedContentY(
+            viewBefore + (Math.floor(cursorIndex / cols) - Math.floor(start / cols)) * cellHeight)
+        positionViewAtIndex(cursorIndex, GridView.Contain)
+    }
+
     Keys.onLeftPressed: (event) => moveSelection(-1, event.modifiers & Qt.ShiftModifier)
     Keys.onRightPressed: (event) => moveSelection(1, event.modifiers & Qt.ShiftModifier)
     Keys.onUpPressed: (event) => moveSelection(-effectiveColumnCount, event.modifiers & Qt.ShiftModifier)
@@ -207,6 +228,14 @@ GridView {
         }
         if (config.keyEventMatches("open", event.key, event.modifiers)) {
             activateCurrentSelection()
+            event.accepted = true
+            return
+        }
+        // After the configurable shortcuts, so a rebound Open still wins.
+        // Ctrl+PageUp/PageDown stay with the tab-switching shortcuts.
+        if ((event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown)
+                && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
+            movePage(event.key === Qt.Key_PageDown ? 1 : -1, event.modifiers & Qt.ShiftModifier)
             event.accepted = true
             return
         }
