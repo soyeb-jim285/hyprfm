@@ -18,6 +18,10 @@ Window {
     title: (picker.options.title || (saving ? qsTr("Save file") : qsTr("Open file"))) + " — HyprFM"
 
     readonly property bool saving: picker.options.mode === "save"
+    // The sort shown in the list header and applied to the model: the folder's
+    // own sort when a folder is opened, then whatever header clicks made it.
+    property string sortBy: "name"
+    property bool sortAscending: true
     property string viewMode: config.defaultView === "grid" ? "grid" : "detailed"
     property bool sidebarVisible: true
     property var selectedPaths: []
@@ -34,6 +38,14 @@ Window {
             historyIndex = history.length - 1
         }
         selectedPaths = []
+    }
+    // The sort the main window would give this folder: the one remembered for
+    // it, or the default from the settings. Read-only: a click on a header sorts
+    // this dialog's list and is not saved.
+    function applyFolderSort() {
+        sortBy = config.folderSortBy(fsModel.rootPath)
+        sortAscending = config.folderSortAscending(fsModel.rootPath)
+        fsModel.sortByColumn(sortBy, sortAscending)
     }
     function goBack() {
         if (historyIndex > 0) navigate(history[--historyIndex], false)
@@ -67,6 +79,7 @@ Window {
 
     Component.onCompleted: {
         history = [fsModel.rootPath]
+        applyFolderSort()
     }
     Components.QuillThemeBinding {}
     onVisibleChanged: {
@@ -163,6 +176,8 @@ Window {
                             fileModel: picker
                             currentPath: fsModel.rootPath
                             viewMode: root.viewMode
+                            sortBy: root.sortBy
+                            sortAscending: root.sortAscending
                             onFileActivated: (path, isDirectory) => {
                                 if (isDirectory) root.navigate(path)
                                 else if (root.saving) {
@@ -175,7 +190,11 @@ Window {
                                 }
                             }
                             onSelectionChanged: root.selectionChanged()
-                            onSortRequested: (column, ascending) => fsModel.sortByColumn(column, ascending)
+                            onSortRequested: (column, ascending) => {
+                                root.sortBy = column
+                                root.sortAscending = ascending
+                                fsModel.sortByColumn(column, ascending)
+                            }
                         }
                     }
                 }
@@ -292,6 +311,11 @@ Window {
         }
     }
     Connections { target: picker; function onOverwriteRequested() { overwriteDialog.open() } }
+    // Moving to another folder applies that folder's sort.
+    Connections {
+        target: fsModel
+        function onRootPathChanged() { root.applyFolderSort() }
+    }
     Components.ConfirmDialog {
         id: overwriteDialog
         objectName: "pickerOverwrite"

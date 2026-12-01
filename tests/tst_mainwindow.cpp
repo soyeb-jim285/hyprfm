@@ -2,6 +2,7 @@
 // Main.qml headless. Used for behaviour that only shows with the full item
 // tree in place (event routing between overlays, toolbar, views).
 #include <QTest>
+#include <QJsonObject>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include "services/filepicker.h"
@@ -1883,6 +1884,157 @@ private slots:
         app.sessionState->setGridColumns(99);
         QTRY_COMPARE(grid->property("columnCount").toInt(), 12);
         QTRY_COMPARE(app.sessionState->gridColumns(), 12);
+    }
+
+    // The file chooser sorts each folder as the main window would: by the sort
+    // remembered for it, or by the default from the settings, direction included.
+    // Here the default is Size, descending, and one folder has Name, descending,
+    // remembered. Moving between them follows; a header click in the dialog is
+    // neither kept on the next folder nor saved.
+    void testPickerSortsFoldersByTheirRememberedSortOrTheDefault()
+    {
+        App app;
+        QTemporaryDir plain, remembered;
+        for (const QTemporaryDir *d : {&plain, &remembered}) {
+            for (const auto &[name, bytes] : {std::pair{"a.txt", 1}, std::pair{"b.txt", 1000}}) {
+                QFile f(d->filePath(QString::fromLatin1(name)));
+                QVERIFY(f.open(QIODevice::WriteOnly));
+                f.write(QByteArray(bytes, 'x'));
+            }
+        }
+        const QString configDir = app.home.path() + "/.config/hyprfm";
+        QVERIFY(QDir().mkpath(configDir));
+        QFile config(configDir + "/config.toml");
+        QVERIFY(config.open(QIODevice::WriteOnly));
+        config.write("[general]\nsort_by = \"size\"\nsort_ascending = false\nremember_sort_per_folder = true\n");
+        config.close();
+        QFile memory(configDir + "/folder_sort.json");
+        QVERIFY(memory.open(QIODevice::WriteOnly));
+        const QByteArray remembering = QJsonDocument(QJsonObject{{remembered.path(),
+                                                                  QJsonObject{{"by", "name"}, {"ascending", false}}}})
+                                           .toJson(QJsonDocument::Compact);
+        memory.write(remembering);
+        memory.close();
+
+        QVERIFY(app.load(QJsonObject{{"mode", "open"}, {"current_folder", plain.path()}}));
+        auto *fs = qobject_cast<FileSystemModel *>(app.picker->sourceModel());
+        QVERIFY(fs);
+        auto firstRow = [&] { return fs->data(fs->index(0, 0), FileSystemModel::FileNameRole).toString(); };
+        app.window->setProperty("viewMode", QStringLiteral("detailed"));
+        QQuickItem *container = app.item("pickerFiles");
+        QVERIFY(container);
+        QTRY_VERIFY(qvariant_cast<QQuickItem *>(container->property("detailedViewItem")));
+        QQuickItem *detailed = qvariant_cast<QQuickItem *>(container->property("detailedViewItem"));
+
+        // Nothing remembered: the default. In a local listing "ascending" for Size
+        // lists the largest first, as QDir does, so "descending" starts with the
+        // smallest file.
+        QTRY_COMPARE(fs->rowCount(), 2);
+        QCOMPARE(detailed->property("sortColumn").toString(), QStringLiteral("size"));
+        QCOMPARE(detailed->property("sortAscending").toBool(), false);
+        QTRY_COMPARE(firstRow(), QStringLiteral("a.txt"));
+
+        // A click in the dialog sorts this folder's list only.
+        QVERIFY(QMetaObject::invokeMethod(detailed, "clickHeader", Q_ARG(QVariant, QStringLiteral("name"))));
+        QCOMPARE(detailed->property("sortColumn").toString(), QStringLiteral("name"));
+        QCOMPARE(detailed->property("sortAscending").toBool(), true);
+        QTRY_COMPARE(firstRow(), QStringLiteral("a.txt"));
+
+        // The folder with a remembered sort: Name, descending.
+        QVERIFY(QMetaObject::invokeMethod(app.window, "navigate", Q_ARG(QVariant, remembered.path()), Q_ARG(QVariant, true)));
+        QTRY_COMPARE(detailed->property("sortColumn").toString(), QStringLiteral("name"));
+        QCOMPARE(detailed->property("sortAscending").toBool(), false);
+        QTRY_COMPARE(firstRow(), QStringLiteral("b.txt"));
+
+        // Back in the first folder the click is gone and the default applies again.
+        QVERIFY(QMetaObject::invokeMethod(app.window, "navigate", Q_ARG(QVariant, plain.path()), Q_ARG(QVariant, true)));
+        QTRY_COMPARE(detailed->property("sortColumn").toString(), QStringLiteral("size"));
+        QCOMPARE(detailed->property("sortAscending").toBool(), false);
+        QTRY_COMPARE(firstRow(), QStringLiteral("a.txt"));
+
+        // Nothing was written: the clicked sort was not remembered for the folder.
+        QFile after(configDir + "/folder_sort.json");
+        QVERIFY(after.open(QIODevice::ReadOnly));
+        QCOMPARE(after.readAll(), remembering);
+    }
+
+    // The file chooser has no tab, so it keeps the header's sort itself: a click
+    // on a column sorts the model and the header shows it, and a second click
+    // on the same column flips the direction.
+    void testPickerHeaderShowsTheSortItApplied()
+    {
+        App app;
+        QTemporaryDir dir;
+        for (const auto &[name, bytes] : {std::pair{"a.txt", 1}, std::pair{"b.txt", 1000}}) {
+            QFile f(dir.filePath(QString::fromLatin1(name)));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray(bytes, 'x'));
+        }
+        QVERIFY(app.load(QJsonObject{{"mode", "open"}, {"current_folder", dir.path()}}));
+        auto *fs = qobject_cast<FileSystemModel *>(app.picker->sourceModel());
+        QVERIFY(fs);
+        auto firstRow = [&] { return fs->data(fs->index(0, 0), FileSystemModel::FileNameRole).toString(); };
+        QTRY_COMPARE(fs->rowCount(), 2);
+        app.window->setProperty("viewMode", QStringLiteral("detailed"));
+        QQuickItem *container = app.item("pickerFiles");
+        QVERIFY(container);
+        QTRY_VERIFY(qvariant_cast<QQuickItem *>(container->property("detailedViewItem")));
+        QQuickItem *detailed = qvariant_cast<QQuickItem *>(container->property("detailedViewItem"));
+        QCOMPARE(detailed->property("sortColumn").toString(), QStringLiteral("name"));
+
+        QVERIFY(QMetaObject::invokeMethod(detailed, "clickHeader", Q_ARG(QVariant, QStringLiteral("size"))));
+        QCOMPARE(detailed->property("sortColumn").toString(), QStringLiteral("size"));
+        QCOMPARE(detailed->property("sortAscending").toBool(), true);
+        const QString afterFirstClick = firstRow();
+        QVERIFY(QMetaObject::invokeMethod(detailed, "clickHeader", Q_ARG(QVariant, QStringLiteral("size"))));
+        QCOMPARE(detailed->property("sortAscending").toBool(), false);
+        // The second click sorted the model the other way round.
+        QTRY_VERIFY2(firstRow() != afterFirstClick, qPrintable(firstRow()));
+    }
+
+    // The list header shows the sort that is applied. It used to keep its own
+    // state, changed only by header clicks, so entering a folder with a
+    // different sort left a stale arrow and the next click looked like a no-op.
+    void testDetailedHeaderFollowsTheTabSort()
+    {
+        App app;
+        QVERIFY(app.load());
+        QQuickItem *container = app.item("primaryFileView");
+        QVERIFY(container);
+        app.tabModel->activeTab()->setViewMode(QStringLiteral("detailed"));
+        QTRY_VERIFY(qvariant_cast<QQuickItem *>(container->property("detailedViewItem")));
+        QQuickItem *detailed = qvariant_cast<QQuickItem *>(container->property("detailedViewItem"));
+
+        app.tabModel->activeTab()->setSortBy(QStringLiteral("modified"));
+        app.tabModel->activeTab()->setSortAscending(false);
+        QTRY_COMPARE(detailed->property("sortColumn").toString(), QStringLiteral("modified"));
+        QCOMPARE(detailed->property("sortAscending").toBool(), false);
+
+        // A header click goes through the container to the tab and back.
+        QVERIFY(QMetaObject::invokeMethod(detailed, "clickHeader", Q_ARG(QVariant, QStringLiteral("modified"))));
+        QCOMPARE(app.tabModel->activeTab()->sortBy(), QStringLiteral("modified"));
+        QCOMPARE(app.tabModel->activeTab()->sortAscending(), true);
+        QCOMPARE(detailed->property("sortAscending").toBool(), true);
+
+        // Clicking another column: the view only asks, and shows the new sort
+        // once the tab has it.
+        QVERIFY(QMetaObject::invokeMethod(detailed, "clickHeader", Q_ARG(QVariant, QStringLiteral("size"))));
+        QCOMPARE(app.tabModel->activeTab()->sortBy(), QStringLiteral("size"));
+        QCOMPARE(detailed->property("sortColumn").toString(), QStringLiteral("size"));
+
+        // Entering a folder with another sort (its remembered one, or the
+        // default from the settings) changes the tab's sort from elsewhere;
+        // the header has to follow it after those clicks.
+        app.tabModel->activeTab()->setSortBy(QStringLiteral("modified"));
+        app.tabModel->activeTab()->setSortAscending(false);
+        QTRY_COMPARE(detailed->property("sortColumn").toString(), QStringLiteral("modified"));
+        QTRY_COMPARE(detailed->property("sortAscending").toBool(), false);
+
+        // And the next click acts on what the header shows: it flips the
+        // direction and the tab follows.
+        QVERIFY(QMetaObject::invokeMethod(detailed, "clickHeader", Q_ARG(QVariant, QStringLiteral("modified"))));
+        QCOMPARE(app.tabModel->activeTab()->sortAscending(), true);
+        QCOMPARE(detailed->property("sortAscending").toBool(), true);
     }
 
     // Resizing the window changes how many grid columns fit, not the icon
