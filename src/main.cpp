@@ -907,6 +907,12 @@ int main(int argc, char *argv[])
                 sessionData = doc.object();
         }
     }
+    // Without the tabs the first window starts at Home or the launch path. The
+    // window geometry and the zoom stay: they are restored from the same data.
+    if (!config->restoreTabs()) {
+        sessionData.remove(QStringLiteral("tabs"));
+        sessionData.remove(QStringLiteral("activeTab"));
+    }
 
     // ── Shared services: one per process, whatever the number of windows ──
     BookmarkModel *bookmarks = new BookmarkModel(&app);

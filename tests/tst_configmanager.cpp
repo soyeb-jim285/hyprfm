@@ -287,6 +287,7 @@ private slots:
         QCOMPARE(fromTemplate.sortBy(), defaults.sortBy());
         QCOMPARE(fromTemplate.sortAscending(), defaults.sortAscending());
         QCOMPARE(fromTemplate.rememberSortPerFolder(), defaults.rememberSortPerFolder());
+        QCOMPARE(fromTemplate.restoreTabs(), defaults.restoreTabs());
         QCOMPARE(fromTemplate.dependencyStartupCheck(), defaults.dependencyStartupCheck());
         QCOMPARE(fromTemplate.sidebarPosition(), defaults.sidebarPosition());
         QCOMPARE(fromTemplate.sidebarWidth(), defaults.sidebarWidth());
@@ -1244,6 +1245,19 @@ private slots:
     }
 
     // --- Sort persistence ---
+
+    // Tabs come back by default; the setting survives a save and a reload.
+    void testRestoreTabs()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/config.toml";
+        ConfigManager mgr(path);
+        QCOMPARE(mgr.restoreTabs(), true);
+        mgr.saveSettings({{"restoreTabs", false}});
+        QCOMPARE(ConfigManager(path).restoreTabs(), false);
+        mgr.saveSettings({{"restoreTabs", true}});
+        QCOMPARE(ConfigManager(path).restoreTabs(), true);
+    }
 
     void testRememberSortPerFolderDefault()
     {

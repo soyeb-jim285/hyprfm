@@ -580,6 +580,41 @@ private slots:
         QTRY_VERIFY(App::findText(panelWindow->contentItem(), QStringLiteral("v9.9.9-test")));
     }
 
+    // The "restore tabs" setting is in the Layout page, starts on, and a click
+    // on it ends up in config.toml.
+    void testSettingsRestoreTabsToggleSavesTheSetting()
+    {
+        App app;
+        QVERIFY(app.load());
+        QVERIFY(QMetaObject::invokeMethod(app.window, "openSettingsPanel"));
+        QObject *panel = app.window->findChild<QObject *>(QStringLiteral("settingsPanel"));
+        auto *panelWindow = qobject_cast<QQuickWindow *>(panel);
+        QVERIFY(panelWindow);
+        QVERIFY(QMetaObject::invokeMethod(panel, "showSection", Q_ARG(QVariant, 1)));
+        QVERIFY(panel->property("draftRestoreTabs").toBool());
+
+        std::function<QQuickItem *(QQuickItem *)> findToggle = [&](QQuickItem *parent) -> QQuickItem * {
+            for (QQuickItem *child : parent->childItems()) {
+                if (child->property("label").toString() == QStringLiteral("Reopen tabs from the last session"))
+                    return child;
+                if (QQuickItem *hit = findToggle(child))
+                    return hit;
+            }
+            return nullptr;
+        };
+        QQuickItem *toggle = nullptr;
+        QTRY_VERIFY((toggle = findToggle(panelWindow->contentItem())) != nullptr);
+        QVERIFY(toggle->property("checked").toBool());
+
+        QVERIFY(QMetaObject::invokeMethod(toggle, "toggled", Q_ARG(bool, false)));
+        auto saved = [&] {
+            QFile config(app.home.path() + "/.config/hyprfm/config.toml");
+            return config.open(QIODevice::ReadOnly | QIODevice::Text)
+                && QString::fromUtf8(config.readAll()).contains(QStringLiteral("restore_tabs = false"));
+        };
+        QTRY_VERIFY2(saved(), "restore_tabs = false should be in config.toml");
+    }
+
     void testSettingsDropdownsAreAllPopulated()
     {
         App app;

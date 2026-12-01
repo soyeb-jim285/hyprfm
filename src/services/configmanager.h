@@ -29,6 +29,7 @@ class ConfigManager : public QObject
     Q_PROPERTY(bool gridFixedColumns READ gridFixedColumns NOTIFY configChanged)
     Q_PROPERTY(bool rightClickToEditPath READ rightClickToEditPath NOTIFY configChanged)
     Q_PROPERTY(bool singleClickOpensFolders READ singleClickOpensFolders NOTIFY configChanged)
+    Q_PROPERTY(bool restoreTabs READ restoreTabs NOTIFY configChanged)
     Q_PROPERTY(bool builtinTerminal READ builtinTerminal NOTIFY configChanged)
     Q_PROPERTY(QString terminalFontFamily READ terminalFontFamily NOTIFY configChanged)
     Q_PROPERTY(double terminalFontSize READ terminalFontSize NOTIFY configChanged)
@@ -105,6 +106,9 @@ public:
     bool gridFixedColumns() const;
     bool rightClickToEditPath() const;
     bool singleClickOpensFolders() const;
+    // The first window reopens the tabs of the last session; off starts it at
+    // Home (or the launch path) with the same zoom and window size.
+    bool restoreTabs() const;
     bool builtinTerminal() const;
     QString terminalFontFamily() const { return m_terminalFontFamily; }
     double terminalFontSize() const { return m_terminalFontSize; }
@@ -231,6 +235,7 @@ private:
     bool m_gridFixedColumns;
     bool m_rightClickToEditPath;
     bool m_singleClickOpensFolders;
+    bool m_restoreTabs;
     bool m_builtinTerminal;
     QString m_terminalFontFamily;
     double m_terminalFontSize = 0;
