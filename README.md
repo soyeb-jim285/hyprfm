@@ -119,6 +119,8 @@ HyprFM is a Qt6/QML file manager designed to feel native on Hyprland: lightweigh
 
 - **Optional native file chooser portal**: use HyprFM for Open/Save dialogs in portal-aware apps, with the same theme, sidebar and file views. See [setup and screenshots](docs/file-picker.md).
 
+- **"Show in folder" from other apps**: answers the `org.freedesktop.FileManager1` calls browsers, editors and chat clients make to reveal a file, opening its folder as a tab with the file selected (local files; the Flatpak needs a one-line override). See [setup](docs/show-in-folder.md).
+
 - **udisks2** mount/unmount of removable drives
 - **gvfs / gio** for SFTP, SMB and MTP (the trash is read directly and does not need it)
 - **Git status overlays** in file lists (modified, staged, untracked, …)

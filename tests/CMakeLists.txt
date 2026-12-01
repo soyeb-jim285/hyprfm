@@ -39,6 +39,13 @@ target_include_directories(tst_clipboardmanager PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(tst_clipboardmanager PRIVATE Qt6::Test Qt6::Core Qt6::Gui)
 add_test(NAME tst_clipboardmanager COMMAND tst_clipboardmanager)
 
+add_executable(tst_filemanagerservice tst_filemanagerservice.cpp
+    ${CMAKE_SOURCE_DIR}/src/services/filemanagerservice.cpp
+)
+target_include_directories(tst_filemanagerservice PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_filemanagerservice PRIVATE Qt6::Test Qt6::Core Qt6::DBus)
+add_test(NAME tst_filemanagerservice COMMAND tst_filemanagerservice)
+
 add_executable(tst_bookmarkmodel tst_bookmarkmodel.cpp
     ${CMAKE_SOURCE_DIR}/src/models/bookmarkmodel.cpp
 )
@@ -329,6 +336,18 @@ add_test(NAME tst_instance_launch
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tst_instance_launch.sh $<TARGET_FILE:hyprfm>
 )
 set_tests_properties(tst_instance_launch PROPERTIES
+    SKIP_RETURN_CODE 77
+    RUN_SERIAL TRUE
+    TIMEOUT 120
+)
+
+# The FileManager1 wiring in main() (a "Show in folder" request ends up as a
+# tab), driven over a private D-Bus session. Skips itself (exit 77) without a
+# Wayland session.
+add_test(NAME tst_file_manager_dbus
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tst_file_manager_dbus.sh $<TARGET_FILE:hyprfm>
+)
+set_tests_properties(tst_file_manager_dbus PROPERTIES
     SKIP_RETURN_CODE 77
     RUN_SERIAL TRUE
     TIMEOUT 120
