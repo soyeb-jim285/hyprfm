@@ -365,6 +365,7 @@ void ConfigManager::setDefaults()
     m_sidebarHeader = QStringLiteral("name");
     m_sidebarAutoHideWidth = 700;
     m_hiddenQuickAccess.clear();
+    m_hiddenDevices.clear();
     setListColumnsNormalized({}, {});
     setMillerFractionsClamped(0.2, 0.5);
     m_bookmarks = defaultBookmarkPaths();
@@ -524,6 +525,17 @@ void ConfigManager::loadConfig()
             for (const auto &item : *arr) {
                 if (auto v = item.value<std::string>())
                     m_hiddenQuickAccess.append(QString::fromStdString(*v));
+            }
+        }
+
+        // Devices the user never wants in the sidebar, matched against the
+        // name shown there ("zroot", "backup") or the block device path
+        // ("/dev/sdb3"). Absent key = show everything.
+        m_hiddenDevices.clear();
+        if (auto arr = config["sidebar"]["hidden_devices"].as_array()) {
+            for (const auto &item : *arr) {
+                if (auto v = item.value<std::string>())
+                    m_hiddenDevices.append(QString::fromStdString(*v));
             }
         }
 
@@ -831,6 +843,9 @@ auto_hide_width = 700
 # Quick-access entries to hide. Valid names:
 # "Home", "Recents", "Trash", "Network", "Pictures", "Downloads"
 hidden_quick_access = []
+# Devices to hide, by the name shown in the sidebar ("zroot") or by block
+# device path ("/dev/sdb3"). Right-click a device -> Hide from Sidebar.
+hidden_devices = []
 
 [appearance]
 # Corner radii in pixels.
@@ -1095,6 +1110,7 @@ bool ConfigManager::sidebarVisible() const { return m_sidebarVisible; }
 QString ConfigManager::sidebarHeader() const { return m_sidebarHeader; }
 int ConfigManager::sidebarAutoHideWidth() const { return m_sidebarAutoHideWidth; }
 QStringList ConfigManager::hiddenQuickAccess() const { return m_hiddenQuickAccess; }
+QStringList ConfigManager::hiddenDevices() const { return m_hiddenDevices; }
 QStringList ConfigManager::bookmarks() const { return m_bookmarks; }
 QVariantList ConfigManager::savedSplits() const { return m_savedSplits; }
 QVariantMap ConfigManager::bookmarkNames() const { return m_bookmarkNames; }
@@ -1434,6 +1450,15 @@ void ConfigManager::saveSettings(const QVariantMap &settings)
         for (const QString &name : m_hiddenQuickAccess)
             hidden.push_back(name.toStdString());
         sidebar.insert_or_assign("hidden_quick_access", std::move(hidden));
+    }
+
+    if (settings.contains("hiddenDevices")) {
+        m_hiddenDevices = settings.value("hiddenDevices").toStringList();
+        m_hiddenDevices.removeDuplicates();
+        toml::array hidden;
+        for (const QString &name : m_hiddenDevices)
+            hidden.push_back(name.toStdString());
+        sidebar.insert_or_assign("hidden_devices", std::move(hidden));
     }
 
     if (!sidebar.empty())

@@ -3417,6 +3417,15 @@ ApplicationWindow {
                                 toast.show(sidebarItem.name + " hidden — restore it in Settings → Layout", "info")
                             }
                         }
+                    } else if (action === "hidedevice") {
+                        if (sidebarItem.kind === "device" && sidebarItem.name) {
+                            var hiddenDevs = config.hiddenDevices.slice()
+                            if (hiddenDevs.indexOf(sidebarItem.name) < 0) {
+                                hiddenDevs.push(sidebarItem.name)
+                                config.saveSettings({ hiddenDevices: hiddenDevs })
+                                toast.show(sidebarItem.name + " hidden — restore it in Settings → Layout", "info")
+                            }
+                        }
                     } else if (action === "mountdevice") {
                         if (sidebarItem.backend === "mtp-missing") {
                             toast.show(runtimeFeatures.installHint("mtpDevice"), "info")
@@ -3900,10 +3909,13 @@ ApplicationWindow {
         }
 
         if (item.kind === "device") {
+            const hideDevice = { text: "Hide from Sidebar", shortcut: "", action: "hidedevice" }
             if (!item.mounted)
                 return [
                     { text: item.backend === "mtp-missing" ? "How to Open…" : "Mount",
-                      shortcut: "", action: "mountdevice" }
+                      shortcut: "", action: "mountdevice" },
+                    { separator: true },
+                    hideDevice
                 ]
 
             return [
@@ -3915,7 +3927,8 @@ ApplicationWindow {
                 ...root.otherTerminalItems(),
                 { text: "Properties", shortcut: "", action: "properties" },
                 { separator: true },
-                { text: "Unmount", shortcut: "", action: "unmountdevice" }
+                { text: "Unmount", shortcut: "", action: "unmountdevice" },
+                hideDevice
             ]
         }
 
