@@ -9,6 +9,8 @@ FocusScope {
     Accessible.name: "Miller columns view"
 
     property var fileModel: null
+    property bool scratchpadOpen: false
+    readonly property alias scratchpadHost: previewColumn
     // Only the search proxy has a searchQuery; other models read undefined.
     readonly property string highlightQuery:
         fileModel && fileModel.searchQuery !== undefined ? fileModel.searchQuery : ""
@@ -170,6 +172,7 @@ FocusScope {
     }
 
     function ensureCurrentColumnFocus() {
+        if (!root.visible || !root.fileModel || root.scratchpadOpen) return
         currentColumn.forceActiveFocus()
         if (currentColumn.cursorIndex >= 0) {
             currentColumn.positionViewAtIndex(currentColumn.cursorIndex, ListView.Contain)
@@ -734,6 +737,10 @@ FocusScope {
                 focusScheduled = true
                 Qt.callLater(function() {
                     focusScheduled = false
+                    if (root.scratchpadOpen) {
+                        autoSelectFirst = false
+                        return
+                    }
                     if (pendingFocusPath !== "") {
                         focusPath(pendingFocusPath, pendingFocusReveal)
                     } else if (autoSelectFirst && count > 0) {
@@ -1502,7 +1509,7 @@ FocusScope {
                 Item {
                     id: previewArea
                     width: parent.width
-                    height: parent.height - infoBar.height
+                    height: Math.max(0, parent.height - infoBar.height)
 
                     // Directory listing
                     ListView {

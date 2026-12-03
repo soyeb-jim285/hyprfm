@@ -812,6 +812,80 @@ private slots:
         QCOMPARE(f.readAll(), QByteArray("precious"));
     }
 
+    void testSaveScratchpadIsExclusive()
+    {
+        TestDir dir;
+        const QString name = QStringLiteral("Optics notes.txt");
+        const QString contents = QStringLiteral("First line\n\u03bb = 1.55 \u00b5m\n");
+        FileOperations ops;
+        QSignalSpy finished(&ops, &FileOperations::operationFinished);
+
+        // Two saves to the same name can finish in either order. Only one
+        // may publish its contents, and neither leaves a staging file behind.
+        const int first = ops.saveScratchpad(dir.path(), name, contents);
+        const int second = ops.saveScratchpad(QUrl::fromLocalFile(dir.path()).toString(), name, "second draft");
+        QTRY_COMPARE(finished.count(), 2);
+        int winner = -1;
+        for (const auto &result : finished) {
+            QVERIFY(result.at(2).toInt() == first || result.at(2).toInt() == second);
+            if (result.at(0).toBool()) {
+                QCOMPARE(winner, -1);
+                winner = result.at(2).toInt();
+            } else {
+                QVERIFY(result.at(1).toString().contains("already exists"));
+            }
+        }
+        QVERIFY(winner >= 0);
+        QFile note(dir.path() + "/" + name);
+        QVERIFY(note.open(QIODevice::ReadOnly));
+        QCOMPARE(note.readAll(), winner == first ? contents.toUtf8() : QByteArray("second draft"));
+        QCOMPARE(QDir(dir.path()).entryList(QDir::Files | QDir::Hidden), QStringList{name});
+
+        dir.createDir("inner");
+        const int invalid = ops.saveScratchpad(dir.path() + "/inner", "../escaped.txt", contents);
+        QTRY_COMPARE(finished.count(), 3);
+        QCOMPARE(finished.last().at(2).toInt(), invalid);
+        QVERIFY(!finished.last().at(0).toBool());
+        QVERIFY(!dir.exists("escaped.txt"));
+    }
+
+    void testSaveScratchpadPermissionsAndDestinationValidation()
+    {
+        TestDir dir;
+        const QString probePath = dir.path() + "/umask-probe.txt";
+        {
+            QFile probe(probePath);
+            QVERIFY(probe.open(QIODevice::WriteOnly));
+            probe.write("x");
+        }
+
+        FileOperations ops;
+        QSignalSpy finished(&ops, &FileOperations::operationFinished);
+
+        // Saving a scratchpad note honors the process umask rather than forcing 0600.
+        const int okId = ops.saveScratchpad(dir.path(), QStringLiteral("note.md"), QStringLiteral("# Hello\n"));
+        QVERIFY(ops.isScratchpadOperation(okId));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+        QCOMPARE(finished.at(0).at(0).toBool(), true);
+        const QString savedPath = dir.path() + "/note.md";
+        QVERIFY(QFile::exists(savedPath));
+        QCOMPARE(QFileInfo(savedPath).permissions(), QFileInfo(probePath).permissions());
+
+        // Virtual and trash destinations are refused before anything is written.
+        const QStringList refused{QStringLiteral("computer:///"), QStringLiteral("trash:///"),
+                                  XdgTrash::homeRoot() + QStringLiteral("/files")};
+        for (const QString &destination : refused) {
+            finished.clear();
+            const int id = ops.saveScratchpad(destination, QStringLiteral("bad.md"), QStringLiteral("x"));
+            QVERIFY(id >= 0);
+            QVERIFY(ops.isScratchpadOperation(id));
+            QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+            QCOMPARE(finished.at(0).at(0).toBool(), false);
+            QVERIFY2(!finished.at(0).at(1).toString().isEmpty(), qPrintable(destination));
+        }
+        QVERIFY(!QFile::exists(XdgTrash::homeRoot() + QStringLiteral("/files/bad.md")));
+    }
+
     // Two operations in flight report their own ids, so a caller waiting on
     // one cannot be satisfied by the other finishing first.
     void testOperationFinishedCarriesTheOperationId()
