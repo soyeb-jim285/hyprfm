@@ -1825,6 +1825,11 @@ FocusScope {
 
                         TextEdit {
                             id: textArea
+                            objectName: "millerPreviewText"
+                            Keys.onShortcutOverride: event => {
+                                if (event.matches(StandardKey.Copy) || event.matches(StandardKey.SelectAll))
+                                    event.accepted = true
+                            }
                             readOnly: true
                             selectByMouse: true
                             width: previewColumn.isMarkdown ? textPreviewFlick.markdownWidth : Math.max(implicitWidth, textPreviewFlick.width)
@@ -1845,6 +1850,8 @@ FocusScope {
                                             : previewColumn.textPreview.html)
                                         : previewColumn.textPreview.content))
                             color: Theme.text
+                            selectionColor: Theme.accent
+                            selectedTextColor: Theme.base
                             wrapMode: previewColumn.isMarkdown ? TextEdit.WrapAtWordBoundaryOrAnywhere : TextEdit.NoWrap
                             font.family: previewColumn.isMarkdown ? Qt.application.font.family : "monospace"
                             font.pointSize: Theme.fontSmall - 1
