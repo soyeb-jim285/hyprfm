@@ -1,4 +1,5 @@
 #include "previewservice.h"
+#include "markdownpreview.h"
 
 #include <QAbstractTextDocumentLayout>
 #include <QFile>
@@ -10,6 +11,8 @@
 #include <QTextCursor>
 #include <QTextImageFormat>
 #include <QUrl>
+
+#include <cmath>
 
 namespace {
 
@@ -47,16 +50,19 @@ QVariantMap PreviewService::prepareMarkdownGraphics(QObject *document, const QSt
     delete document->findChild<QObject *>(QStringLiteral("hyprfmMarkdownSvgFiles"),
                                           Qt::FindDirectChildrenOnly);
     static const QRegularExpression svg(QStringLiteral(
-        R"re(\bsrc="data:image/svg\+xml;base64,([A-Za-z0-9+/=]+)#hyprfm-svg,(\d+),(\d+),([0-9.]+),([0-9.]+)")re"));
+        R"re(\bsrc="data:image/svg\+xml;base64,([A-Za-z0-9+/=]+)#hyprfm-svg,(\d+),(\d+),([0-9.]+),([0-9.]+),([0-9a-fA-F]+)")re"));
 
     SvgFiles *files = nullptr;
     QString prepared;
     QVariantList images;
     qsizetype offset = 0;
+    const QString &expectedToken = markdownSvgMarkerToken();
     auto tags = svg.globalMatch(html);
     while (tags.hasNext()) {
         const auto tag = tags.next();
-        if (images.size() >= 256 || tag.capturedLength(1) > 512 * 1024)
+        if (tag.captured(6) != expectedToken)
+            continue;
+        if (images.size() >= 256 || tag.capturedLength(1) > kMarkdownSvgFileLimit / 3 * 4 + 4)
             continue;
         const QSize size(tag.captured(2).toInt(), tag.captured(3).toInt());
         if (size.isEmpty() || size.width() > 8192 || size.height() > 4096)
@@ -88,7 +94,7 @@ QVariantList PreviewService::layoutMarkdownGraphics(QObject *document, const QVa
                                                     qreal zoom, qreal width) const
 {
     auto *quickDocument = qobject_cast<QQuickTextDocument *>(document);
-    if (!quickDocument || images.isEmpty())
+    if (!quickDocument || images.isEmpty() || !std::isfinite(zoom) || zoom <= 0)
         return {};
     QTextDocument *doc = quickDocument->textDocument();
     if (!doc)
@@ -111,7 +117,10 @@ QVariantList PreviewService::layoutMarkdownGraphics(QObject *document, const QVa
                 continue;
             const auto image = images.at(index).toMap();
             const QSize size = image.value(QStringLiteral("size")).toSize();
-            const qreal xHeight = image.value(QStringLiteral("xHeight")).toReal();
+            if (size.isEmpty())
+                continue;
+            const qreal rawXHeight = image.value(QStringLiteral("xHeight")).toReal();
+            const qreal xHeight = std::isfinite(rawXHeight) && rawXHeight > 0 ? rawXHeight : 0;
             qreal normalScale = xHeight > 0 ? metrics.xHeight() / (xHeight * zoom) : 1;
             if (xHeight == 0) {
                 // Preserve explicit dimensions on linked Markdown artwork.
@@ -126,18 +135,21 @@ QVariantList PreviewService::layoutMarkdownGraphics(QObject *document, const QVa
                 normalScale = format.doubleProperty(originalScale);
             }
             // Fit at 100%. Above that size the preview can scroll sideways.
-            const qreal scale = qMin(normalScale, qMax<qreal>(1, width) / size.width()) * zoom;
+            const qreal scale = qBound<qreal>(0.01, qMin(normalScale, qMax<qreal>(1, width) / size.width()) * zoom, 100.0);
             format.setWidth(size.width() * scale);
             format.setHeight(size.height() * scale);
 
-            const qreal descent = image.value(QStringLiteral("descent")).toReal() * scale;
+            const qreal rawDescent = image.value(QStringLiteral("descent")).toReal();
+            const qreal clampedDescent = std::isfinite(rawDescent)
+                ? qBound<qreal>(0, rawDescent, size.height()) : 0;
+            const qreal descent = clampedDescent * scale;
             if (descent > 0) {
                 // Qt aligns image objects using the font descent of their
                 // character format. Match that descent to the SVG baseline;
                 // the object's private font does not affect adjacent text.
                 QFont alignmentFont = textFont;
                 if (textFont.pointSizeF() > 0 && metrics.descent() > 0)
-                    alignmentFont.setPointSizeF(qMax<qreal>(1, textFont.pointSizeF() * descent / metrics.descent()));
+                    alignmentFont.setPointSizeF(qBound<qreal>(1, textFont.pointSizeF() * descent / metrics.descent(), 256));
                 format.setFont(alignmentFont);
                 format.setVerticalAlignment(QTextCharFormat::AlignBaseline);
             }
@@ -160,6 +172,8 @@ QVariantList PreviewService::layoutMarkdownGraphics(QObject *document, const QVa
     QVariantList rectangles;
     for (const auto &image : placed) {
         const QTextBlock block = doc->findBlock(image.position);
+        if (!block.isValid() || !block.layout())
+            continue;
         const int positionInBlock = image.position - block.position();
         const QTextLine line = block.layout()->lineForTextPosition(positionInBlock);
         if (!line.isValid())

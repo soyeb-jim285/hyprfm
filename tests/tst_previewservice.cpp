@@ -13,9 +13,11 @@
 #include <QStandardPaths>
 #include <QSvgRenderer>
 #include <QTemporaryDir>
+#include <QTextDocument>
 #include <QUuid>
 
 #include "services/previewservice.h"
+#include "services/markdownpreview.h"
 
 class TestPreviewService : public QObject
 {
@@ -719,6 +721,164 @@ private slots:
         QStringList requesters{spy.at(0).at(0).toString(), spy.at(1).at(0).toString()};
         requesters.sort();
         QCOMPARE(requesters, (QStringList{"miller", "quick"}));
+    }
+
+    void testMarkdownRejectsForgedSvgMarkerAndOfflineBypasses()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString notePath = dir.filePath(QStringLiteral("note.md"));
+        const QString outside = dir.filePath(QStringLiteral("secret.svg"));
+        const QString subDir = dir.filePath(QStringLiteral("sub"));
+        QVERIFY(QDir().mkpath(subDir));
+        {
+            QFile f(outside);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("<svg xmlns='http://www.w3.org/2000/svg'><rect width='10' height='10'/></svg>");
+        }
+        const QString forgedData = QStringLiteral("data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=#hyprfm-svg,forged");
+        const QString md = QStringLiteral(
+            "![forged](%1)\n\n"
+            "<img src=\"../secret.svg\">\n\n"
+            "<img src=\"https://example.com/pixel.png\" onerror=\"alert(1)\">\n")
+            .arg(forgedData);
+        const QString mdHtml = renderMarkdownPreview(md, false, subDir + QStringLiteral("/doc.md"));
+        QVERIFY(!mdHtml.contains(QStringLiteral("#hyprfm-svg")));
+        QVERIFY(!mdHtml.contains(QStringLiteral("https://example.com/pixel.png")));
+        QVERIFY(!mdHtml.contains(QStringLiteral("onerror")));
+        QVERIFY(!mdHtml.contains(outside));
+
+        // Forged data URL with fake marker token must not be trusted by prepareMarkdownGraphics.
+        PreviewService service;
+        QTextDocument doc;
+        const QVariantMap prepared = service.prepareMarkdownGraphics(
+            &doc, QStringLiteral("<p><img src=\"%1\" hyprfm-md-tok=\"forged\"></p>").arg(forgedData));
+        QCOMPARE(prepared.value(QStringLiteral("images")).toList().size(), 0);
+        Q_UNUSED(notePath);
+    }
+
+    // A figure as a plotting library or an editor saves it -- a DOCTYPE, <metadata>, a <style>,
+    // Inkscape's and Sodipodi's own elements -- is drawn, without them; it used to vanish whole,
+    // not even its caption left. One that loads from outside still is not, and says so by its
+    // caption, its source never written.
+    void testMarkdownPreviewDrawsEditorSvgFiguresAndCaptionsRefusedOnes()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        {
+            QFile f(dir.filePath(QStringLiteral("plot.svg")));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"no\"?>\n"
+                    "<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\"\n"
+                    "  \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\">\n"
+                    "<svg xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"60pt\" height=\"40pt\""
+                    " viewBox=\"0 0 60 40\" xmlns=\"http://www.w3.org/2000/svg\" version=\"1.1\""
+                    " xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\""
+                    " xmlns:sodipodi=\"http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd\""
+                    " inkscape:version=\"1.4\">\n"
+                    " <metadata>\n  <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
+                    "<rdf:Description/></rdf:RDF>\n </metadata>\n"
+                    " <sodipodi:namedview id=\"view\" pagecolor=\"#ffffff\"/>\n"
+                    " <defs>\n  <style type=\"text/css\">*{stroke-linejoin: round; stroke-linecap: butt}"
+                    "</style>\n </defs>\n"
+                    " <!-- a comment -->\n"
+                    " <g id=\"figure_1\" inkscape:label=\"Layer 1\">\n"
+                    "  <a href=\"https://example.invalid/page\"><rect width=\"60\" height=\"40\""
+                    " style=\"fill: #de251e\"/></a>\n"
+                    "  <text x=\"5\" y=\"20\" style=\"font-size: 8px\">x &amp; y</text>\n"
+                    " </g>\n</svg>\n");
+        }
+        {
+            QFile f(dir.filePath(QStringLiteral("tracker.svg")));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\">"
+                    "<image href=\"https://tracker.invalid/pixel.png\" width=\"10\" height=\"10\"/></svg>");
+        }
+        const QString md = QStringLiteral(
+            "![The plot](plot.svg)\n\n![A tracking figure](tracker.svg)\n\n"
+            "![A remote one](https://tracker.invalid/pixel.png)\n");
+        const QString html = renderMarkdownPreview(md, true, dir.filePath(QStringLiteral("doc.md")));
+
+        QCOMPARE(html.count(QStringLiteral("data:image/svg+xml;base64,")), 1);
+        const QRegularExpression imageData(QStringLiteral("data:image/svg[+]xml;base64,([A-Za-z0-9+/=]+)"));
+        const QByteArray svg = QByteArray::fromBase64(imageData.match(html).captured(1).toLatin1());
+        for (const char *gone : {"DOCTYPE", "metadata", "rdf:", "sodipodi", "inkscape", "comment",
+                                 "example.invalid"})
+            QVERIFY2(!svg.contains(gone), gone);
+        QVERIFY(svg.contains("stroke-linejoin: round"));      // (its own safe <style> kept)
+        QVERIFY(svg.contains("x &amp; y"));
+        QSvgRenderer renderer(svg);
+        QVERIFY(renderer.isValid());
+        QImage drawn(renderer.defaultSize(), QImage::Format_ARGB32_Premultiplied);
+        drawn.fill(Qt::transparent);
+        QPainter painter(&drawn);
+        renderer.render(&painter);
+        painter.end();
+        QCOMPARE(drawn.pixelColor(drawn.width() - 2, drawn.height() - 2), QColor("#de251e"));
+
+        QVERIFY2(!html.contains(QStringLiteral("tracker.invalid")), qPrintable(html));
+        if (md2htmlAvailable())                               // (Qt's renderer drops the alt)
+            QVERIFY2(html.contains(QStringLiteral("[image: A tracking figure]")), qPrintable(html));
+        QVERIFY(html.contains(QStringLiteral("[image")));      // (the remote one, by Qt's renderer too)
+    }
+
+    // A YAML header is shown as GitHub shows it -- a table of its keys -- not as a rule and a
+    // heading of raw YAML; a document that only opens with a rule keeps it.
+    void testMarkdownPreviewShowsYamlHeaderAsATable()
+    {
+        const QString html = renderMarkdownPreview(QStringLiteral(
+            "---\ntitle: \"Fibre ends: a proposal\"\nsubtitle: 'RD -- 2026'\ntags:\n  - optics\n  - fab\n"
+            "---\n\n# Summary\n\nBody text.\n"), true, QString());
+        QVERIFY2(html.contains(QStringLiteral("<th align=\"left\">title</th><td>Fibre ends: a proposal</td>")),
+                 qPrintable(html));
+        QVERIFY(html.contains(QStringLiteral("<th align=\"left\">subtitle</th><td>RD -- 2026</td>")));
+        QVERIFY(html.contains(QStringLiteral("<th align=\"left\">tags</th><td>optics, fab</td>")));
+        QVERIFY(!html.contains(QStringLiteral("title:")));
+        QVERIFY(html.contains(QStringLiteral("Summary")) && html.contains(QStringLiteral("Body text.")));
+
+        const QString rule = renderMarkdownPreview(
+            QStringLiteral("---\n\nJust a paragraph after a rule.\n\n---\n"), true, QString());
+        QVERIFY(!rule.contains(QStringLiteral("<th")));
+        QVERIFY2(rule.contains(QStringLiteral("Just a paragraph after a rule.")), qPrintable(rule));
+    }
+
+    // Footnotes as GitHub has them: [^name] a raised number in the order first referred to, the
+    // notes numbered at the end; code keeps them as written.
+    void testMarkdownPreviewNumbersFootnotes()
+    {
+        const QString html = renderMarkdownPreview(QStringLiteral(
+            "Bend loss[^loss] and stress[^stress], loss again[^loss].\n\n"
+            "[^stress]: Cold-bend stress, E a / R.\n"
+            "[^loss]: Marcuse's loss,\n    by trident's fibre models.\n\n"
+            "```\nliteral [^loss] in code\n```\n\nInline `[^stress]` too.\n"), true, QString());
+        if (md2htmlAvailable()) {
+            QVERIFY2(html.contains(QStringLiteral(
+                         "Bend loss<sup>1</sup> and stress<sup>2</sup>, loss again<sup>1</sup>")),
+                     qPrintable(html));
+        }
+        QVERIFY(!html.contains(QStringLiteral("Bend loss[^loss]")));
+        const qsizetype first = html.indexOf(QStringLiteral("Marcuse"));
+        const qsizetype second = html.indexOf(QStringLiteral("Cold-bend stress"));
+        QVERIFY(first > 0 && second > first);                 // (numbered as first referred to)
+        QVERIFY(html.contains(QStringLiteral("by trident")));  // (its indented line kept)
+        QVERIFY(html.contains(QStringLiteral("literal [^loss] in code")));
+        QVERIFY(html.contains(QStringLiteral("[^stress]")));    // (the inline code span)
+        QVERIFY(!html.contains(QStringLiteral("[^loss]:")));
+    }
+
+    // GitHub's notes: the quote headed by the note's name in its colour, not "[!WARNING]".
+    void testMarkdownPreviewHeadsGithubNotes()
+    {
+        if (!md2htmlAvailable())
+            QSKIP("md2html not found in PATH");
+        const QString light = renderMarkdownPreview(
+            QStringLiteral("> [!WARNING]\n> Hot surface.\n\n> [!NOTE]\n>\n> A note.\n"), true, QString());
+        QVERIFY2(light.contains(QStringLiteral("<span style=\"color:#9a6700\">Warning</span>")), qPrintable(light));
+        QVERIFY(light.contains(QStringLiteral("<span style=\"color:#0969da\">Note</span>")));
+        QVERIFY(light.contains(QStringLiteral("Hot surface.")) && light.contains(QStringLiteral("A note.")));
+        QVERIFY(!light.contains(QStringLiteral("[!")));
+        const QString dark = renderMarkdownPreview(QStringLiteral("> [!TIP]\n> Use a jig.\n"), false, QString());
+        QVERIFY(dark.contains(QStringLiteral("<span style=\"color:#3fb950\">Tip</span>")));
     }
 };
 

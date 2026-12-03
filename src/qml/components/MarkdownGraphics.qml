@@ -10,8 +10,10 @@ Item {
     property var placements: []
     readonly property var prepared: previewService.prepareMarkdownGraphics(editor.textDocument, html)
     readonly property real rightEdge: placements.reduce(
-        (extent, graphic) => Math.max(extent, graphic.rect.x + graphic.rect.width), 0)
-    readonly property string preparedHtml: prepared.html.replace(/<img\b(?![^>]*#hyprfm-\d+")/g,
+        (extent, graphic) => graphic && graphic.rect
+            ? Math.max(extent, graphic.rect.x + graphic.rect.width) : extent, 0)
+    readonly property string preparedHtml: prepared.html.replace(
+        /<img\b(?![^>]*#hyprfm-\d+")(?![^>]*\bstyle\s*=)/gi,
         '<img style="max-width:' + Math.max(64, Math.floor(availableWidth)) + 'px"')
 
     // VectorImage is available starting with Qt 6.8. Keep older builds
@@ -58,15 +60,15 @@ Item {
     }
 
     Repeater {
-        model: root.placements.length
+        model: root.placements
         delegate: Loader {
-            required property int index
-            readonly property var graphic: root.placements[index]
-            readonly property url svgSource: graphic.url
-            x: graphic.rect.x + root.editor.leftPadding
-            y: graphic.rect.y + root.editor.topPadding
-            width: graphic.rect.width
-            height: graphic.rect.height
+            required property var modelData
+            readonly property var graphic: modelData
+            readonly property url svgSource: graphic && graphic.url ? graphic.url : ""
+            x: (graphic && graphic.rect ? graphic.rect.x : 0) + root.editor.leftPadding
+            y: (graphic && graphic.rect ? graphic.rect.y : 0) + root.editor.topPadding
+            width: graphic && graphic.rect ? graphic.rect.width : 0
+            height: graphic && graphic.rect ? graphic.rect.height : 0
             sourceComponent: root.vectorImage && root.vectorImage.status === Component.Ready
                 ? root.vectorImage : rasterImage
         }
@@ -76,8 +78,8 @@ Item {
         id: rasterImage
         Image {
             source: parent ? parent.svgSource : ""
-            sourceSize: Qt.size(Math.ceil(width * Screen.devicePixelRatio),
-                                Math.ceil(height * Screen.devicePixelRatio))
+            sourceSize: Qt.size(Math.min(4096, Math.max(1, Math.ceil(width * Screen.devicePixelRatio))),
+                                Math.min(4096, Math.max(1, Math.ceil(height * Screen.devicePixelRatio))))
         }
     }
 }

@@ -147,7 +147,7 @@ Item {
     // draws a broken-image glyph for every one. Each segment is encoded, so a
     // folder with a space or a '#' in its name still resolves.
     readonly property url markdownBaseUrl: {
-        if (!root.isMarkdown || root.filePath === "")
+        if (!root.isMarkdown || root.filePath === "" || root.isTrashUri)
             return ""
         var dir = root.filePath.substring(0, root.filePath.lastIndexOf("/"))
         return "file://" + dir.split("/").map(encodeURIComponent).join("/") + "/"

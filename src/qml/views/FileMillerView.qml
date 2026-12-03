@@ -1373,7 +1373,7 @@ FocusScope {
             // path this view was loaded from and draws a broken-image glyph
             // for every one. Segments are encoded so spaces and '#' survive.
             readonly property url markdownBaseUrl: {
-                if (!previewColumn.isMarkdown || previewColumn.previewFilePath === "")
+                if (!previewColumn.isMarkdown || previewColumn.previewFilePath === "" || previewColumn.isTrashUri)
                     return ""
                 var path = previewColumn.previewFilePath
                 var dir = path.substring(0, path.lastIndexOf("/"))

@@ -49,6 +49,12 @@ class OutlineSvg : public QPaintDevice
             m_painter.drawPixmap(to, pixmap, from);
         }
 
+        void drawImage(const QRectF &to, const QImage &image, const QRectF &from,
+                       Qt::ImageConversionFlags flags) override
+        {
+            m_painter.drawImage(to, image, from, flags);
+        }
+
     private:
         static PaintEngineFeatures svgFeatures()
         {
