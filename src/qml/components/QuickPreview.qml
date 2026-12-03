@@ -877,6 +877,11 @@ Item {
 
                             TextEdit {
                                 id: textArea
+                                objectName: "quickPreviewText"
+                                Keys.onShortcutOverride: event => {
+                                    if (event.matches(StandardKey.Copy) || event.matches(StandardKey.SelectAll))
+                                        event.accepted = true
+                                }
                                 readOnly: true
                                 selectByMouse: true
                                 width: root.isMarkdown ? textPreviewFlick.width : Math.max(implicitWidth, textPreviewFlick.width)
@@ -896,6 +901,8 @@ Item {
                                                 : textPreview.html)
                                             : textPreview.content))
                                 color: Theme.text
+                                selectionColor: Theme.accent
+                                selectedTextColor: Theme.base
                                 wrapMode: root.isMarkdown ? TextEdit.WrapAtWordBoundaryOrAnywhere : TextEdit.NoWrap
                                 font.family: root.isMarkdown ? Qt.application.font.family : "monospace"
                                 font.pointSize: Theme.fontSmall
