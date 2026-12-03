@@ -353,15 +353,35 @@ private slots:
         }
     }
 
+    void testImagePreviewSupport()
+    {
+        PreviewService service;
+        QVERIFY(service.supportsImagePreview(QStringLiteral("image/png")));
+        QVERIFY(service.supportsImagePreview(QStringLiteral("image/svg+xml")));
+        QVERIFY(!service.supportsImagePreview(QStringLiteral("image/vnd.dxf")));
+    }
+
+    void testBinaryPreviewDetection_data()
+    {
+        QTest::addColumn<QString>("extension");
+        QTest::addColumn<QByteArray>("contents");
+        QTest::newRow("binary") << QStringLiteral("bin")
+                                << QByteArray::fromHex("89504e470d0a1a0a00000000");
+        QTest::newRow("binary-dxf") << QStringLiteral("dxf")
+                                    << QByteArray("AutoCAD Binary DXF\r\n\x1a\0", 22);
+    }
+
     void testBinaryPreviewDetection()
     {
+        QFETCH(QString, extension);
+        QFETCH(QByteArray, contents);
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
 
-        const QString path = dir.path() + "/blob.bin";
+        const QString path = dir.filePath("blob." + extension);
         QFile file(path);
         QVERIFY(file.open(QIODevice::WriteOnly));
-        file.write(QByteArray::fromHex("89504e470d0a1a0a00000000"));
+        QCOMPARE(file.write(contents), contents.size());
         file.close();
 
         PreviewService service;

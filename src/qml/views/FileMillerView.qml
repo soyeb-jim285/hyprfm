@@ -1304,7 +1304,8 @@ FocusScope {
             readonly property bool isRemoteUri: previewFilePath !== "" && fileOps.isRemotePath(previewFilePath)
             readonly property bool isTrashUri: previewFilePath.startsWith("trash:///")
             readonly property bool isArchive: !previewIsDir && fileOps.isArchive(previewFilePath)
-            readonly property bool isImage: !isRemoteUri && !previewIsDir && _mime.startsWith("image/")
+            readonly property bool isImage: !isRemoteUri && !previewIsDir
+                && typeof previewService !== "undefined" && previewService && previewService.supportsImagePreview(_mime)
             readonly property bool isSvg: isImage && _mime === "image/svg+xml"
             readonly property bool isVideo: !isRemoteUri && !previewIsDir && _mime.startsWith("video/")
             readonly property bool isAudio: !isRemoteUri && !previewIsDir && (_mime.startsWith("audio/") || false)
@@ -1339,28 +1340,9 @@ FocusScope {
                     ? previewFileName.substring(previewFileName.lastIndexOf(".") + 1).toLowerCase() : ""
                 return ["ttf", "otf", "woff", "woff2"].indexOf(ext) >= 0
             }
-            readonly property bool isText: {
-                if (isRemoteUri || previewIsDir || isPdf || isImage || isVideo || isAudio || isArchive || isFont) return false
-                if (_mime.startsWith("text/")) return true
-                var textMimes = [
-                    "application/json", "application/xml", "application/x-yaml",
-                    "application/toml", "application/x-shellscript",
-                    "application/javascript", "application/typescript",
-                    "application/x-tex", "application/x-makefile",
-                    "application/x-desktop", "application/x-ruby",
-                    "application/x-perl", "application/x-python"
-                ]
-                if (textMimes.indexOf(_mime) >= 0) return true
-                var ext = previewFileName.lastIndexOf(".") >= 0
-                    ? previewFileName.substring(previewFileName.lastIndexOf(".") + 1).toLowerCase() : ""
-                if (ext === "") return previewFilePath !== ""
-                var textExt = ["txt", "md", "json", "yaml", "yml", "toml", "ini", "cfg", "conf",
-                               "sh", "bash", "zsh", "fish", "py", "js", "ts", "tsx", "jsx",
-                               "css", "html", "htm", "xml", "c", "cpp", "h", "hpp", "rs",
-                               "go", "java", "tex", "rb", "lua", "vim", "log", "diff",
-                               "patch", "cmake", "qml", "mk", "desktop"]
-                return textExt.indexOf(ext) >= 0
-            }
+            // The worker checks the bytes for binary data before displaying a sample.
+            readonly property bool isText: previewFilePath !== "" && !isRemoteUri && !previewIsDir
+                && !isPdf && !isImage && !isVideo && !isAudio && !isArchive && !isFont
 
             // The service decides what it rendered: md2html failing falls
             // back to bat, and highlighted source must keep the monospace
@@ -1825,6 +1807,7 @@ FocusScope {
 
                         TextEdit {
                             id: textArea
+                            objectName: "millerPreviewText"
                             readOnly: true
                             selectByMouse: true
                             width: previewColumn.isMarkdown ? textPreviewFlick.markdownWidth : Math.max(implicitWidth, textPreviewFlick.width)

@@ -2289,6 +2289,49 @@ private slots:
         statusBar->setProperty("diskFree", -1.0);
         QTRY_VERIFY(!meter->isVisible());
     }
+
+    void testUnfamiliarReadableFormatsPreviewAsText_data()
+    {
+        QTest::addColumn<bool>("quick");
+        QTest::addColumn<QString>("extension");
+        for (bool quick : {false, true}) {
+            for (const QString &ext : {QString("dxf"), QString("hyprfm-unknown-format")})
+                QTest::newRow(qPrintable((quick ? "quick-" : "miller-") + ext)) << quick << ext;
+        }
+    }
+
+    void testUnfamiliarReadableFormatsPreviewAsText()
+    {
+        QFETCH(bool, quick);
+        QFETCH(QString, extension);
+        App app;
+        const QString path = app.home.filePath("drawing." + extension);
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        if (extension == "dxf")
+            file.write("  0\nSECTION\n  2\nENTITIES\n  0\nENDSEC\n  0\nEOF\n");
+        else
+            file.write("preview row\nsecond line\n");
+        file.close();
+
+        QVERIFY(app.load());
+        auto *tab = app.tabModel->activeTab();
+        tab->navigateTo(app.home.path());
+        tab->setViewMode("miller");
+        auto *model = app.engine.rootContext()->contextProperty("fsModel").value<QObject *>();
+        QTRY_COMPARE(model->property("rootPath").toString(), app.home.path());
+        QTRY_VERIFY(!model->property("isLoading").toBool());
+        if (quick) {
+            QVERIFY(QMetaObject::invokeMethod(app.window, "showQuickPreview", Q_ARG(QVariant, path)));
+        } else {
+            QVERIFY(QMetaObject::invokeMethod(app.window, "focusPathInPane", Q_ARG(QVariant, QString("primary")),
+                                              Q_ARG(QVariant, path), Q_ARG(QVariant, true)));
+        }
+        auto *text = app.item(quick ? "quickPreviewText" : "millerPreviewText");
+        QTRY_VERIFY(text && text->isVisible());
+        const QString expected = extension == "dxf" ? QStringLiteral("SECTION") : QStringLiteral("preview row");
+        QTRY_VERIFY(text->property("text").toString().contains(expected));
+    }
 };
 
 QTEST_MAIN(TestMainWindow)
