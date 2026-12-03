@@ -5,6 +5,7 @@
 #include "services/metadataextractor.h"
 
 #include <QDir>
+#include <QDeadlineTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QColor>
@@ -12,12 +13,21 @@
 #include <QFont>
 #include <QFontDatabase>
 #include <QFontInfo>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QRawFont>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <QTextDocument>
 #include <QUrl>
+
+#ifdef Q_OS_LINUX
+#include <signal.h>
+#include <sys/prctl.h>
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -35,15 +45,98 @@ bool runningInFlatpak()
 // Spawn `gio cat <uri>` for reading trash:// URIs. Inside a Flatpak we
 // route through `flatpak-spawn --host` so the host's gio reads from the
 // host's real trash (the sandbox's gio sees only an empty per-app trash).
-void startGioCat(QProcess &proc, const QString &uri)
+void startGioCommand(QProcess &proc, const QStringList &gioArgs)
 {
     if (runningInFlatpak()) {
-        proc.start(QStringLiteral("flatpak-spawn"),
-                   {QStringLiteral("--host"), QStringLiteral("gio"),
-                    QStringLiteral("cat"), uri});
+        QStringList args{QStringLiteral("--host"), QStringLiteral("gio")};
+        args.append(gioArgs);
+        proc.start(QStringLiteral("flatpak-spawn"), args);
     } else {
-        proc.start(QStringLiteral("gio"), {QStringLiteral("cat"), uri});
+        proc.start(QStringLiteral("gio"), gioArgs);
     }
+}
+
+void attachDeathSig(QProcess &proc)
+{
+#ifdef Q_OS_LINUX
+    const pid_t parentPid = ::getpid();
+    proc.setChildProcessModifier([parentPid] {
+        if (::prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0) == 0 && ::getppid() != parentPid)
+            ::_exit(1);
+    });
+#else
+    Q_UNUSED(proc);
+#endif
+}
+
+struct CommandResult {
+    bool ok = false;
+    bool timedOut = false;
+    bool cancelled = false;
+    int exitCode = -1;
+    QProcess::ExitStatus exitStatus = QProcess::CrashExit;
+    QByteArray stdoutData;
+    QByteArray stderrData;
+};
+
+CommandResult runBoundedCommand(const QString &program, const QStringList &args,
+                                const QByteArray &stdinData, qsizetype maxStdoutBytes,
+                                int timeoutMs, const std::shared_ptr<std::atomic_bool> &cancelled = {})
+{
+    CommandResult res;
+    if (cancelled && cancelled->load()) {
+        res.cancelled = true;
+        return res;
+    }
+
+    QProcess proc;
+    attachDeathSig(proc);
+    proc.start(program, args);
+    if (!proc.waitForStarted(2000))
+        return res;
+
+    if (!stdinData.isEmpty())
+        proc.write(stdinData);
+    proc.closeWriteChannel();
+
+    QDeadlineTimer deadline(timeoutMs);
+    while (proc.state() != QProcess::NotRunning) {
+        if (cancelled && cancelled->load()) {
+            res.cancelled = true;
+            proc.kill();
+            proc.waitForFinished(1000);
+            return res;
+        }
+        if (deadline.hasExpired()) {
+            res.timedOut = true;
+            proc.kill();
+            proc.waitForFinished(1000);
+            return res;
+        }
+        const int slice = static_cast<int>(qMin<qint64>(100, qMax<qint64>(1, deadline.remainingTime())));
+        if (!proc.waitForReadyRead(slice))
+            proc.waitForFinished(10);
+        res.stdoutData += proc.readAllStandardOutput();
+        if (res.stdoutData.size() > maxStdoutBytes) {
+            proc.kill();
+            proc.waitForFinished(1000);
+            return res;
+        }
+    }
+
+    res.stdoutData += proc.readAllStandardOutput();
+    res.stderrData = proc.readAllStandardError();
+    res.exitCode = proc.exitCode();
+    res.exitStatus = proc.exitStatus();
+    res.ok = (res.stdoutData.size() <= maxStdoutBytes
+              && res.exitStatus == QProcess::NormalExit && res.exitCode == 0);
+    return res;
+}
+
+QMutex &trashPreviewCacheMutex()
+{
+    static auto *mutex = new QMutex;
+    return *mutex;
 }
 
 QString batExecutable()
@@ -202,24 +295,37 @@ QString PreviewService::ansiToHtml(const QByteArray &ansiText)
         if (ansiText.at(index) == '\x1b' && index + 1 < ansiText.size() && ansiText.at(index + 1) == '[') {
             const int seqStart = index + 2;
             int seqEnd = seqStart;
-            while (seqEnd < ansiText.size() && ansiText.at(seqEnd) != 'm')
+            bool sgrOnly = true;
+            while (seqEnd < ansiText.size()) {
+                const unsigned char ch = static_cast<unsigned char>(ansiText.at(seqEnd));
+                if (ch >= 0x40 && ch <= 0x7E)
+                    break;
+                if ((ch < '0' || ch > '9') && ch != ';')
+                    sgrOnly = false;
                 ++seqEnd;
+            }
 
-            if (seqEnd < ansiText.size() && ansiText.at(seqEnd) == 'm') {
-                const QByteArray params = ansiText.mid(seqStart, seqEnd - seqStart);
-                QList<int> codes;
-                const QList<QByteArray> parts = params.split(';');
-                for (const QByteArray &part : parts) {
-                    if (part.isEmpty())
-                        codes.append(0);
-                    else
-                        codes.append(part.toInt());
+            if (seqEnd < ansiText.size()) {
+                const char finalByte = ansiText.at(seqEnd);
+                if (finalByte == 'm' && sgrOnly) {
+                    const QByteArray params = ansiText.mid(seqStart, seqEnd - seqStart);
+                    QList<int> codes;
+                    const QList<QByteArray> parts = params.split(';');
+                    for (const QByteArray &part : parts) {
+                        if (part.isEmpty())
+                            codes.append(0);
+                        else
+                            codes.append(part.toInt());
+                    }
+                    applyAnsiCode(state, codes);
+                    updateSpan();
                 }
-                applyAnsiCode(state, codes);
-                updateSpan();
                 index = seqEnd + 1;
                 continue;
             }
+            // Unterminated CSI sequence: drop ESC and move on.
+            index += 2;
+            continue;
         }
 
         int nextEscape = ansiText.indexOf('\x1b', index);
@@ -247,12 +353,20 @@ namespace {
 
 // Collects stdout until the process exits or readLimit bytes arrive, then
 // kills it. Keeps `gio cat` of a multi-GB file from buffering it all.
-QByteArray readBoundedOutput(QProcess &proc, qint64 readLimit)
+QByteArray readBoundedOutput(QProcess &proc, qint64 readLimit, int timeoutMs = 10000,
+                             const std::shared_ptr<std::atomic_bool> &cancelled = {})
 {
     QByteArray data;
+    QDeadlineTimer deadline(timeoutMs);
     while (proc.state() != QProcess::NotRunning) {
-        if (!proc.waitForReadyRead(100))
-            proc.waitForFinished(100);
+        if ((cancelled && cancelled->load()) || deadline.hasExpired()) {
+            proc.kill();
+            proc.waitForFinished(1000);
+            return {};
+        }
+        const int slice = static_cast<int>(qMin<qint64>(100, qMax<qint64>(1, deadline.remainingTime())));
+        if (!proc.waitForReadyRead(slice))
+            proc.waitForFinished(10);
         data += proc.readAllStandardOutput();
         if (data.size() >= readLimit) {
             proc.kill();
@@ -266,7 +380,8 @@ QByteArray readBoundedOutput(QProcess &proc, qint64 readLimit)
 
 // bat highlights `data` (already capped by the caller) rather than the file
 // itself: one 300 MB line would otherwise come back as 300 MB of HTML.
-QByteArray batPreview(const QString &path, const QByteArray &data, int maxLines, bool lightTheme, QString *error)
+QByteArray batPreview(const QString &path, const QByteArray &data, int maxLines, bool lightTheme, QString *error,
+                      const std::shared_ptr<std::atomic_bool> &cancelled = {})
 {
     if (error)
         error->clear();
@@ -286,25 +401,22 @@ QByteArray batPreview(const QString &path, const QByteArray &data, int maxLines,
     args.append(lightTheme ? QStringLiteral("--theme=GitHub") : QStringLiteral("--theme=Monokai Extended"));
     if (maxLines > 0)
         args.append(QStringLiteral("--line-range=:%1").arg(maxLines));
-    args.append(QStringLiteral("--file-name"));
-    args.append(QUrl(path).fileName().isEmpty() ? path : QUrl(path).fileName());
+    const QString fileName = QUrl(path).fileName().isEmpty() ? path : QUrl(path).fileName();
+    args.append(QStringLiteral("--file-name=%1").arg(fileName));
 
-    QProcess proc;
-    proc.start(executable, args);
-    proc.write(data);
-    proc.closeWriteChannel();
-    if (!proc.waitForFinished(10000)) {
+    const CommandResult res = runBoundedCommand(executable, args, data, 16 * 1024 * 1024, 10000, cancelled);
+    if (res.timedOut) {
         if (error)
             *error = QStringLiteral("bat preview timed out");
         return {};
     }
-    if (proc.exitCode() != 0) {
+    if (!res.ok) {
         if (error)
-            *error = QString::fromUtf8(proc.readAllStandardError()).trimmed();
+            *error = QString::fromUtf8(res.stderrData).trimmed();
         return {};
     }
 
-    return proc.readAllStandardOutput();
+    return res.stdoutData;
 }
 
 // A Markdown document is rendered to HTML rather than run through bat, so the
@@ -602,7 +714,10 @@ void PreviewService::setMetadataExtractor(MetadataExtractor *extractor)
 
 void PreviewService::cancelPreview(const QString &requester)
 {
-    delete m_requests.take(requester);
+    const PendingPreview pending = m_requests.take(requester);
+    if (pending.cancelled)
+        pending.cancelled->store(true);
+    delete pending.watcher;
 }
 
 void PreviewService::requestPreview(const QString &requester, const QString &path,
@@ -614,27 +729,34 @@ void PreviewService::requestPreview(const QString &requester, const QString &pat
         return;
     }
 
-    m_requests.insert(requester, watchFilesystemTask(this, MountTable().forPath(path),
-        [path, kind, password, lightTheme, extractMetadata = m_extractMetadata]() {
+    auto cancelled = std::make_shared<std::atomic_bool>(false);
+    auto *watcher = watchFilesystemTask(this, MountTable().forPath(path),
+        [path, kind, password, lightTheme, extractMetadata = m_extractMetadata, cancelled]() {
             // These helpers read only their arguments. Give the job its own
             // objects so closing a window never joins a blocked preview.
             const PreviewService worker;
-            QVariantMap data = worker.buildPreview(path, kind, password, lightTheme);
-            if (extractMetadata)
+            QVariantMap data = worker.buildPreview(path, kind, password, lightTheme, cancelled);
+            if (!cancelled->load() && extractMetadata)
                 data["metadata"] = MetadataExtractor().extract(path);
             return data;
-        }, [this, requester, path](QVariantMap data) {
+        }, [this, requester, path, cancelled](QVariantMap data) {
             m_requests.remove(requester);
+            if (cancelled->load())
+                return;
             if (data.contains(QStringLiteral("fontBytes")))
                 data["font"] = registerFontPreview(path, data.take(QStringLiteral("fontBytes")).toByteArray());
             emit previewReady(requester, path, data);
-        }));
+        });
+    m_requests.insert(requester, {watcher, std::move(cancelled)});
 }
 
 QVariantMap PreviewService::buildPreview(const QString &path, const QString &kind,
-                                         const QString &password, bool lightTheme) const
+                                         const QString &password, bool lightTheme,
+                                         const std::shared_ptr<std::atomic_bool> &cancelled) const
 {
     QVariantMap data;
+    if (cancelled && cancelled->load())
+        return data;
 
     if (kind == QLatin1String("text"))
         data["text"] = loadTextPreview(path, 131072, 400, lightTheme);
@@ -647,7 +769,7 @@ QVariantMap PreviewService::buildPreview(const QString &path, const QString &kin
     else if (kind == QLatin1String("font")) {
         bool truncated = false;
         QString error;
-        const QByteArray bytes = readPathBytes(path, 32 * 1024 * 1024, &truncated, &error);
+        const QByteArray bytes = readPathBytes(path, 32 * 1024 * 1024, &truncated, &error, cancelled);
         data["fontBytes"] = truncated || !error.isEmpty() ? QByteArray() : bytes;
     }
 
@@ -801,15 +923,19 @@ QVariantMap PreviewService::loadArchivePreview(const QString &path, int maxEntri
         return result;
     }
 
-    QProcess proc;
-    proc.start(program, args);
-    if (!proc.waitForFinished(10000)) {
+    if (!QFileInfo(path).isFile()) {
+        result["error"] = "Not a regular file";
+        return result;
+    }
+
+    const CommandResult res = runBoundedCommand(program, args, {}, 8 * 1024 * 1024, 10000);
+    if (res.timedOut || (res.exitStatus != QProcess::NormalExit)) {
         result["error"] = "Could not list archive contents";
         return result;
     }
 
-    if (proc.exitCode() != 0) {
-        const QString errorText = QString::fromUtf8(proc.readAllStandardError());
+    if (res.exitCode != 0) {
+        const QString errorText = QString::fromUtf8(res.stderrData);
         if (errorText.contains(QLatin1String("password"), Qt::CaseInsensitive)
             || errorText.contains(QLatin1String("passphrase"), Qt::CaseInsensitive)
             || errorText.contains(QLatin1String("encrypted"), Qt::CaseInsensitive)) {
@@ -821,7 +947,7 @@ QVariantMap PreviewService::loadArchivePreview(const QString &path, int maxEntri
         return result;
     }
 
-    const QString output = QString::fromUtf8(proc.readAllStandardOutput());
+    const QString output = QString::fromUtf8(res.stdoutData);
     QStringList entries;
     bool truncated = false;
 
@@ -859,24 +985,13 @@ QString PreviewService::localPreviewPath(const QString &path) const
         return {};
 
     if (!isTrashUri(path))
-        return QFileInfo::exists(path) ? path : QString();
-
-    // The cache only ever needs the file being previewed right now; drop the
-    // previous copy so trashed files don't pile up in plaintext forever.
-    QString cacheRoot = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation)
-        + "/hyprfm/preview-cache";
-    QDir(cacheRoot).removeRecursively();
-    QDir().mkpath(cacheRoot);
-    QFile::setPermissions(cacheRoot, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
-
-    const QString suffix = QFileInfo(QUrl(path).fileName()).suffix();
-    const QString hash = QString::fromLatin1(QCryptographicHash::hash(path.toUtf8(), QCryptographicHash::Sha1).toHex());
-    const QString cachedPath = QDir(cacheRoot).filePath(suffix.isEmpty() ? hash : hash + "." + suffix);
+        return QFileInfo(path).isFile() ? path : QString();
 
     // ponytail: 64 MB hard cap; larger trashed files simply get no preview.
     constexpr qint64 kMaxPreviewCopyBytes = 64 * 1024 * 1024;
     QProcess proc;
-    startGioCat(proc, encodedUri(path));
+    attachDeathSig(proc);
+    startGioCommand(proc, {QStringLiteral("cat"), encodedUri(path)});
     if (!proc.waitForStarted(2000))
         return {};
     const QByteArray data = readBoundedOutput(proc, kMaxPreviewCopyBytes + 1);
@@ -884,12 +999,31 @@ QString PreviewService::localPreviewPath(const QString &path) const
             || data.size() > kMaxPreviewCopyBytes)
         return {};
 
-    QFile cacheFile(cachedPath);
-    if (!cacheFile.open(QIODevice::WriteOnly | QIODevice::Truncate))
+    QMutexLocker locker(&trashPreviewCacheMutex());
+    const QString cacheRoot = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation)
+        + QStringLiteral("/hyprfm/preview-cache");
+    QDir().mkpath(cacheRoot);
+    QFile::setPermissions(cacheRoot, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+
+    const QString suffix = QFileInfo(QUrl(path).fileName()).suffix();
+    const QString hash = QString::fromLatin1(QCryptographicHash::hash(path.toUtf8(), QCryptographicHash::Sha1).toHex());
+    const QString fileName = suffix.isEmpty() ? hash : hash + QLatin1Char('.') + suffix;
+    const QString cachedPath = QDir(cacheRoot).filePath(fileName);
+
+    QSaveFile cacheFile(cachedPath);
+    if (!cacheFile.open(QIODevice::WriteOnly))
+        return {};
+    if (cacheFile.write(data) != data.size() || !cacheFile.commit())
         return {};
 
-    cacheFile.write(data);
-    cacheFile.close();
+    // Keep only the current trashed preview file on disk so plaintext trashed
+    // files don't accumulate, while still using unlink rather than wiping the
+    // directory itself (safe if a concurrent reader already holds an open fd).
+    const QStringList existing = QDir(cacheRoot).entryList(QDir::Files | QDir::NoDotAndDotDot);
+    for (const QString &entry : existing) {
+        if (entry != fileName)
+            QFile::remove(QDir(cacheRoot).filePath(entry));
+    }
 
     return cachedPath;
 }
@@ -976,17 +1110,16 @@ QVariantMap PreviewService::loadPdfPreview(const QString &path) const
         return result;
     }
 
-    QProcess proc;
-    proc.start(QStringLiteral("pdfinfo"), {localPath});
-    if (!proc.waitForFinished(5000) || proc.exitCode() != 0) {
+    const CommandResult res = runBoundedCommand(QStringLiteral("pdfinfo"), {localPath}, {}, 1024 * 1024, 5000);
+    if (!res.ok) {
         result["error"] = QStringLiteral("Unable to open PDF document");
         return result;
     }
 
-    const QString out = QString::fromUtf8(proc.readAllStandardOutput());
-    static const QRegularExpression pagesRe(QStringLiteral(R"(^Pages:\s*(\d+))"),
-                                            QRegularExpression::MultilineOption);
-    const auto m = pagesRe.match(out);
+    const QString out = QString::fromUtf8(res.stdoutData);
+    static const auto *pagesRe = new QRegularExpression(QStringLiteral(R"(^Pages:\s*(\d+))"),
+                                                       QRegularExpression::MultilineOption);
+    const auto m = pagesRe->match(out);
     if (!m.hasMatch()) {
         result["error"] = QStringLiteral("Unable to read PDF page count");
         return result;
@@ -998,7 +1131,8 @@ QVariantMap PreviewService::loadPdfPreview(const QString &path) const
 }
 
 QByteArray PreviewService::readPathBytes(const QString &path, qint64 maxBytes, bool *truncated,
-                                         QString *error) const
+                                         QString *error,
+                                         const std::shared_ptr<std::atomic_bool> &cancelled) const
 {
     if (truncated)
         *truncated = false;
@@ -1015,16 +1149,17 @@ QByteArray PreviewService::readPathBytes(const QString &path, qint64 maxBytes, b
 
     if (isTrashUri(path)) {
         QProcess proc;
-        startGioCat(proc, encodedUri(path));
+        attachDeathSig(proc);
+        startGioCommand(proc, {QStringLiteral("cat"), encodedUri(path)});
         if (!proc.waitForStarted(2000)) {
             if (error)
                 *error = QStringLiteral("Failed to start preview reader");
             return {};
         }
 
-        QByteArray data = readBoundedOutput(proc, readLimit);
+        QByteArray data = readBoundedOutput(proc, readLimit, 10000, cancelled);
 
-        if (proc.exitStatus() != QProcess::NormalExit && data.isEmpty()) {
+        if ((proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) && data.isEmpty()) {
             if (error)
                 *error = QStringLiteral("Failed to read preview data");
             return {};
@@ -1062,7 +1197,8 @@ QByteArray PreviewService::readPathBytes(const QString &path, qint64 maxBytes, b
 }
 
 QStringList PreviewService::listDirectoryEntries(const QString &path, int maxEntries, bool *truncated,
-                                                QString *error) const
+                                                QString *error,
+                                                const std::shared_ptr<std::atomic_bool> &cancelled) const
 {
     if (truncated)
         *truncated = false;
@@ -1076,15 +1212,18 @@ QStringList PreviewService::listDirectoryEntries(const QString &path, int maxEnt
     }
 
     if (isTrashUri(path)) {
-        QProcess proc;
-        proc.start("gio", {"list", "-h", encodedUri(path)});
-        if (!proc.waitForFinished(5000) || proc.exitCode() != 0) {
+        const QString program = runningInFlatpak() ? QStringLiteral("flatpak-spawn") : QStringLiteral("gio");
+        const QStringList args = runningInFlatpak()
+            ? QStringList{QStringLiteral("--host"), QStringLiteral("gio"), QStringLiteral("list"), QStringLiteral("-h"), encodedUri(path)}
+            : QStringList{QStringLiteral("list"), QStringLiteral("-h"), encodedUri(path)};
+        const CommandResult res = runBoundedCommand(program, args, {}, 4 * 1024 * 1024, 5000, cancelled);
+        if (!res.ok) {
             if (error)
-                *error = QString::fromUtf8(proc.readAllStandardError()).trimmed();
+                *error = QString::fromUtf8(res.stderrData).trimmed();
             return {};
         }
 
-        const QStringList allEntries = QString::fromUtf8(proc.readAllStandardOutput()).split('\n', Qt::SkipEmptyParts);
+        const QStringList allEntries = QString::fromUtf8(res.stdoutData).split('\n', Qt::SkipEmptyParts);
         if (truncated)
             *truncated = maxEntries > 0 && allEntries.size() > maxEntries;
         return maxEntries > 0 ? allEntries.mid(0, maxEntries) : allEntries;

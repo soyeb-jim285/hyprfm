@@ -139,6 +139,13 @@ QHash<int, QByteArray> RecentFilesModel::roleNames() const
     };
 }
 
+QString RecentFilesModel::filePath(int row) const
+{
+    if (row < 0 || row >= m_entries.size())
+        return {};
+    return m_entries.at(row).path;
+}
+
 void RecentFilesModel::addRecent(const QString &path)
 {
     // Remove existing entry for this path
@@ -208,7 +215,7 @@ void RecentFilesModel::probeEntries(const QList<RecentEntry> &entries)
         batches[mounts.forPath(entry.path)].append(entry);
 
     for (auto it = batches.begin(); it != batches.end(); ++it) {
-        const auto scan = [batch = std::move(it.value())]() mutable {
+        auto scan = [batch = std::move(it.value())]() mutable {
             const QMimeDatabase mimeDb;
             for (RecentEntry &entry : batch) {
                 const QFileInfo info(entry.path);
@@ -220,7 +227,8 @@ void RecentFilesModel::probeEntries(const QList<RecentEntry> &entries)
             }
             return std::move(batch);
         };
-        watchFilesystemTask(this, it.key(), scan, [this](const QList<RecentEntry> &results) {
+        watchFilesystemTask(this, it.key(), std::move(scan), [this](const QList<RecentEntry> &results) {
+            bool pruned = false;
             for (const RecentEntry &result : results) {
                 for (qsizetype row = 0; row < m_entries.size(); ++row) {
                     RecentEntry &entry = m_entries[row];
@@ -231,6 +239,7 @@ void RecentFilesModel::probeEntries(const QList<RecentEntry> &entries)
                         m_entries.removeAt(row);
                         endRemoveRows();
                         emit countChanged();
+                        pruned = true;
                     } else {
                         entry.details = result.details;
                         emit dataChanged(index(row), index(row));
@@ -238,6 +247,8 @@ void RecentFilesModel::probeEntries(const QList<RecentEntry> &entries)
                     break;
                 }
             }
+            if (pruned)
+                save();
         });
     }
 }

@@ -665,8 +665,8 @@ void DeviceModel::applyUDisksReply(const QDBusMessage &reply)
 
         const MountUsage known = m_mountUsage.value(mountPoint);
         const qint64 total = mounted && known.total > 0 ? known.total : b.size;
-        const qint64 free = known.free;
-        const int usage = usagePercentFor(known.total, free);
+        const qint64 free = (mounted && known.total > 0) ? known.free : qint64(-1);
+        const int usage = (free < 0 || known.total <= 0) ? 0 : usagePercentFor(known.total, free);
         if (mounted)
             mountsToProbe.append(mountPoint);
 

@@ -287,9 +287,21 @@ private slots:
                      .entryList({QStringLiteral("*.jpg")}, QDir::Files).isEmpty());
 
         // A provider with an empty in-memory cache still answers from disk.
+        PdfPreviewProvider::clearMemoryCacheForTesting();
         PdfPreviewProvider fresh;
         const QImage second = renderAndWait(fresh, id, QSize(400, 500));
         QCOMPARE(second.size(), first.size());
+    }
+
+    void testNegativePageReturnsNullImage()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString pdfPath = createPdf(dir.path());
+        const QString id = QString::fromLatin1(QUrl::toPercentEncoding(pdfPath)) + QStringLiteral("?page=-1");
+
+        PdfPreviewProvider provider;
+        QVERIFY(renderAndWait(provider, id, QSize(400, 500)).isNull());
     }
 };
 

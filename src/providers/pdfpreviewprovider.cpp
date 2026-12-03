@@ -7,9 +7,11 @@
 #include <QCache>
 #include <QHash>
 #include <QMutex>
+#include <QMutexLocker>
 #include <QProcess>
 #include <QQuickTextureFactory>
 #include <QRegularExpression>
+#include <QRunnable>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QSaveFile>
@@ -22,6 +24,7 @@
 #include <QUrlQuery>
 
 #include <algorithm>
+#include <cmath>
 
 #ifdef Q_OS_LINUX
 #include <signal.h>
@@ -68,19 +71,35 @@ QByteArray runPdfCommand(const QString &executable, const QStringList &arguments
     });
 #endif
     proc.start(executable, arguments);
+    if (!proc.waitForStarted(2000))
+        return {};
+
+    constexpr qsizetype kMaxStdoutBytes = 32 * 1024 * 1024;
+    QByteArray output;
     QDeadlineTimer deadline(timeout);
-    while (proc.state() != QProcess::NotRunning && !cancelled.load() && !deadline.hasExpired())
-        proc.waitForFinished(static_cast<int>(qMin<qint64>(100, deadline.remainingTime())));
+    while (proc.state() != QProcess::NotRunning && !cancelled.load() && !deadline.hasExpired()) {
+        if (!proc.waitForReadyRead(static_cast<int>(qMin<qint64>(100, qMax<qint64>(1, deadline.remainingTime())))))
+            proc.waitForFinished(10);
+        output += proc.readAllStandardOutput();
+        if (output.size() > kMaxStdoutBytes) {
+            proc.kill();
+            proc.waitForFinished(1000);
+            return {};
+        }
+    }
 
     if (proc.state() != QProcess::NotRunning) {
         proc.kill();
-        proc.waitForFinished(-1);
+        proc.waitForFinished(1000);
         return {};
     }
-    if (cancelled.load() || proc.error() == QProcess::FailedToStart
-        || proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0)
+    output += proc.readAllStandardOutput();
+    if (output.size() > kMaxStdoutBytes || cancelled.load()
+        || proc.error() == QProcess::FailedToStart
+        || proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
         return {};
-    return proc.readAllStandardOutput();
+    }
+    return output;
 }
 
 // pdfinfo prints "Page size:   595.28 x 841.89 pts (A4)" on one line.
@@ -139,10 +158,12 @@ QSizeF pageSizePoints(const QString &path, const std::atomic_bool &cancelled)
     return size;
 }
 
-double dpiForRequest(const QSizeF &pageSizePts, const QSize &requestedSize)
+int dpiForRequest(const QSizeF &pageSizePts, const QSize &requestedSize)
 {
-    if (!pageSizePts.isValid() || pageSizePts.isEmpty())
-        return 120.0;
+    if (!pageSizePts.isValid() || pageSizePts.isEmpty()
+        || !std::isfinite(pageSizePts.width()) || !std::isfinite(pageSizePts.height())) {
+        return 120;
+    }
 
     double scale = 1.0;
     if (requestedSize.width() > 0 && requestedSize.height() > 0) {
@@ -155,8 +176,15 @@ double dpiForRequest(const QSizeF &pageSizePts, const QSize &requestedSize)
         scale = requestedSize.height() / pageSizePts.height();
     }
 
-    scale = std::max(0.2, scale);
-    return 72.0 * scale;
+    if (!std::isfinite(scale))
+        return 120;
+
+    // Never exceed 4096 px on the longest side and keep DPI in [15, 600].
+    const double maxDimPts = std::max(pageSizePts.width(), pageSizePts.height());
+    const double maxDpiForPixels = maxDimPts > 0.0 ? (4096.0 * 72.0 / maxDimPts) : 600.0;
+    const double rawDpi = 72.0 * std::max(0.2, scale);
+    const double cappedDpi = std::min(rawDpi, std::max(15.0, maxDpiForPixels));
+    return qBound(15, static_cast<int>(cappedDpi + 0.5), 600);
 }
 
 
@@ -256,8 +284,9 @@ void pruneDiskCacheOnce()
 {
     static std::once_flag once;
     std::call_once(once, [] {
-        QFileInfoList files = QDir(pageCacheDir()).entryInfoList({QStringLiteral("*.jpg")},
-                                                                 QDir::Files, QDir::Time);
+        const QDir cacheDir(pageCacheDir());
+        QFileInfoList files = cacheDir.entryInfoList({QStringLiteral("*.jpg")},
+                                                     QDir::Files, QDir::Time);
         qint64 total = 0;
         for (const QFileInfo &info : std::as_const(files))
             total += info.size();
@@ -265,6 +294,13 @@ void pruneDiskCacheOnce()
             const QFileInfo oldest = files.takeLast();
             total -= oldest.size();
             QFile::remove(oldest.absoluteFilePath());
+            QFile::remove(oldest.absoluteFilePath() + QStringLiteral(".size"));
+        }
+        const QFileInfoList sizeFiles = cacheDir.entryInfoList({QStringLiteral("*.jpg.size")}, QDir::Files);
+        for (const QFileInfo &sizeInfo : sizeFiles) {
+            const QString jpgPath = sizeInfo.absoluteFilePath().chopped(5);
+            if (!QFile::exists(jpgPath))
+                QFile::remove(sizeInfo.absoluteFilePath());
         }
     });
 }
@@ -272,9 +308,9 @@ void pruneDiskCacheOnce()
 QThreadPool *pdfPool(const QString &path)
 {
     const QByteArray mount = MountTable().forPath(path);
-    static QMutex mutex;
+    static auto *mutex = new QMutex;
     static auto *pools = new QHash<QByteArray, QThreadPool *>;
-    QMutexLocker locker(&mutex);
+    QMutexLocker locker(mutex);
     auto *&pool = (*pools)[mount];
     if (!pool) {
         // Serialise duplicate renders for a mount, while keeping other mounts
@@ -286,51 +322,31 @@ QThreadPool *pdfPool(const QString &path)
     return pool;
 }
 
-}
-
-PdfPreviewResponse::PdfPreviewResponse(const QString &id, const QSize &requestedSize)
-    : m_requestedSize(requestedSize)
-{
-    const auto request = parseRequest(id);
-    m_path = request.path;
-    m_page = request.page;
-    m_pool = pdfPool(m_path);
-    setAutoDelete(false);
-    m_pool->start(this);
-}
-
-void PdfPreviewResponse::cancel()
-{
-    m_cancelled.store(true);
-    if (m_pool->tryTake(this))
-        finish();
-}
-
-bool PdfPreviewResponse::tryCache(const QString &key)
+bool tryMemoryCache(const QString &key, QImage &outImage)
 {
     QMutexLocker locker(&renderCacheMutex());
     if (const QImage *cached = renderCache().object(key)) {
-        m_image = *cached;
+        outImage = *cached;
         return true;
     }
     return false;
 }
 
-bool PdfPreviewResponse::tryDiskCache(const QString &key)
+bool tryDiskCache(const QString &key, QImage &outImage)
 {
     QFile file(diskCachePath(key));
     if (!file.open(QIODevice::ReadOnly))
         return false;
     const QByteArray jpeg = file.readAll();
-    if (jpeg.isEmpty() || !m_image.loadFromData(jpeg, "JPEG"))
+    if (jpeg.isEmpty() || !outImage.loadFromData(jpeg, "JPEG"))
         return false;
     QMutexLocker locker(&renderCacheMutex());
-    renderCache().insert(key, new QImage(m_image),
-                         static_cast<qsizetype>(m_image.sizeInBytes()));
+    renderCache().insert(key, new QImage(outImage),
+                         static_cast<qsizetype>(outImage.sizeInBytes()));
     return true;
 }
 
-void PdfPreviewResponse::writeDiskCache(const QString &key, const QByteArray &jpeg)
+void writeDiskCache(const QString &key, const QByteArray &jpeg)
 {
     if (!QDir().mkpath(pageCacheDir()))
         return;
@@ -342,39 +358,39 @@ void PdfPreviewResponse::writeDiskCache(const QString &key, const QByteArray &jp
     pruneDiskCacheOnce();
 }
 
-void PdfPreviewResponse::finish()
+QImage renderPageTask(const PdfPreviewResponse::SharedState &state)
 {
-    QMetaObject::invokeMethod(this, &QQuickImageResponse::finished, Qt::QueuedConnection);
-}
+    const QString &path = state.path;
+    const int page = state.page;
+    const QSize &requestedSize = state.requestedSize;
+    const std::atomic_bool &cancelled = state.cancelled;
 
-void PdfPreviewResponse::run()
-{
-    const auto onExit = qScopeGuard([this] { finish(); });
-    if (m_cancelled.load() || m_path.isEmpty() || !QFileInfo(m_path).isFile())
-        return;
+    if (cancelled.load() || page < 0 || path.isEmpty() || !QFileInfo(path).isFile())
+        return {};
 
-    if (m_cancelled.load() || QStandardPaths::findExecutable(QStringLiteral("pdftoppm")).isEmpty())
-        return;
+    if (cancelled.load() || QStandardPaths::findExecutable(QStringLiteral("pdftoppm")).isEmpty())
+        return {};
 
     // poppler scans the first kilobyte for the header and renders anything it
     // finds one in, so this rejects only what it would reject anyway - but it
     // does so with a 1 KB read instead of a process spawn.
-    if (!looksLikePdf(m_path) || m_cancelled.load())
-        return;
+    if (!looksLikePdf(path) || cancelled.load())
+        return {};
 
-    const QSizeF sizePts = pageSizePoints(m_path, m_cancelled);
-    if (m_cancelled.load())
-        return;
-    const int dpi = static_cast<int>(dpiForRequest(sizePts, m_requestedSize) + 0.5);
-    const QString key = renderKey(m_path, m_page, dpi);
+    const QSizeF sizePts = pageSizePoints(path, cancelled);
+    if (cancelled.load())
+        return {};
+    const int dpi = dpiForRequest(sizePts, requestedSize);
+    const QString key = renderKey(path, page, dpi);
 
-    if (tryCache(key) || tryDiskCache(key))
-        return;
+    QImage image;
+    if (tryMemoryCache(key, image) || tryDiskCache(key, image))
+        return image;
 
     {
         QMutexLocker locker(&renderCacheMutex());
         if (failedRenders().contains(key))
-            return;
+            return {};
     }
 
     // pdftoppm writes to stdout only when no output-prefix argument is
@@ -386,33 +402,107 @@ void PdfPreviewResponse::run()
     // photographic-quality raster either way, and at quality=90 the mean
     // per-pixel difference from the PNG is 0.42/255 — invisible in a
     // preview pane, 8x faster to produce.
-    const QByteArray jpeg = runPdfCommand(QStringLiteral("pdftoppm"), {
+    QStringList pdfArgs = {
         QStringLiteral("-jpeg"),
         QStringLiteral("-jpegopt"), QStringLiteral("quality=90"),
         QStringLiteral("-singlefile"),
-        QStringLiteral("-f"), QString::number(m_page + 1),
-        QStringLiteral("-l"), QString::number(m_page + 1),
+        QStringLiteral("-f"), QString::number(page + 1),
+        QStringLiteral("-l"), QString::number(page + 1),
         QStringLiteral("-r"), QString::number(dpi),
-        m_path,
-    }, 15000, m_cancelled);
+    };
+    // Guard against multi-page PDFs whose page > 0 has a larger MediaBox than page 1.
+    if (page > 0 || !sizePts.isValid() || sizePts.isEmpty()) {
+        pdfArgs << QStringLiteral("-scale-to") << QStringLiteral("4096");
+    }
+    pdfArgs << path;
 
-    if (m_cancelled.load())
-        return;
-    if (jpeg.isEmpty()) {
+    const QByteArray jpeg = runPdfCommand(QStringLiteral("pdftoppm"), pdfArgs, 15000, cancelled);
+
+    if (cancelled.load())
+        return {};
+    if (jpeg.isEmpty() || !image.loadFromData(jpeg, "JPEG") || image.isNull()) {
         QMutexLocker locker(&renderCacheMutex());
         failedRenders().insert(key);
-        return;
+        return {};
     }
 
-    m_image.loadFromData(jpeg, "JPEG");
+    const qsizetype cost = image.sizeInBytes();
+    {
+        QMutexLocker locker(&renderCacheMutex());
+        renderCache().insert(key, new QImage(image), static_cast<qsizetype>(cost));
+    }
+    writeDiskCache(key, jpeg);
+    return image;
+}
 
-    if (!m_image.isNull()) {
-        const qsizetype cost = m_image.sizeInBytes();
+class PdfRenderTask : public QRunnable
+{
+public:
+    explicit PdfRenderTask(std::shared_ptr<PdfPreviewResponse::SharedState> state)
+        : m_state(std::move(state))
+    {
+        setAutoDelete(true);
+    }
+
+    void run() override
+    {
         {
-            QMutexLocker locker(&renderCacheMutex());
-            renderCache().insert(key, new QImage(m_image), static_cast<qsizetype>(cost));
+            QMutexLocker locker(&m_state->mutex);
+            m_state->task = nullptr;
         }
-        writeDiskCache(key, jpeg);
+        QImage result = renderPageTask(*m_state);
+        QMutexLocker locker(&m_state->mutex);
+        if (m_state->owner)
+            m_state->owner->completeWithImage(std::move(result));
+    }
+
+private:
+    std::shared_ptr<PdfPreviewResponse::SharedState> m_state;
+};
+
+}
+
+PdfPreviewResponse::PdfPreviewResponse(const QString &id, const QSize &requestedSize)
+    : m_state(std::make_shared<SharedState>())
+{
+    const auto request = parseRequest(id);
+    m_state->owner = this;
+    m_state->path = request.path;
+    m_state->page = request.page;
+    m_state->requestedSize = requestedSize;
+    m_pool = pdfPool(m_state->path);
+    auto *task = new PdfRenderTask(m_state);
+    {
+        QMutexLocker locker(&m_state->mutex);
+        m_state->task = task;
+    }
+    m_pool->start(task);
+}
+
+PdfPreviewResponse::~PdfPreviewResponse()
+{
+    QMutexLocker locker(&m_state->mutex);
+    m_state->owner = nullptr;
+    m_state->cancelled.store(true);
+    if (m_state->task && m_pool && m_pool->tryTake(m_state->task))
+        delete m_state->task;
+    m_state->task = nullptr;
+}
+
+void PdfPreviewResponse::completeWithImage(QImage image)
+{
+    m_image = std::move(image);
+    QMetaObject::invokeMethod(this, &QQuickImageResponse::finished, Qt::QueuedConnection);
+}
+
+void PdfPreviewResponse::cancel()
+{
+    QMutexLocker locker(&m_state->mutex);
+    m_state->cancelled.store(true);
+    if (m_state->task && m_pool && m_pool->tryTake(m_state->task)) {
+        delete m_state->task;
+        m_state->task = nullptr;
+        QMetaObject::invokeMethod(this, &QQuickImageResponse::finished, Qt::QueuedConnection);
     }
 }
 
@@ -425,4 +515,11 @@ QQuickImageResponse *PdfPreviewProvider::requestImageResponse(const QString &id,
                                                              const QSize &requestedSize)
 {
     return new PdfPreviewResponse(id, requestedSize);
+}
+
+void PdfPreviewProvider::clearMemoryCacheForTesting()
+{
+    QMutexLocker locker(&renderCacheMutex());
+    renderCache().clear();
+    failedRenders().clear();
 }

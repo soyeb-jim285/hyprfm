@@ -45,6 +45,7 @@ public:
 
     Q_INVOKABLE void addRecent(const QString &path);
     Q_INVOKABLE void clear();
+    Q_INVOKABLE QString filePath(int row) const;
 
 signals:
     void countChanged();

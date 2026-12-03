@@ -56,8 +56,8 @@ namespace {
 // avoids repeating the same static-init dance across every helper below.
 QMimeDatabase &mimeDb()
 {
-    static QMimeDatabase db;
-    return db;
+    static auto *db = new QMimeDatabase;
+    return *db;
 }
 
 bool isTrashUri(const QString &path)
@@ -386,18 +386,18 @@ PreviewKind previewKindForEntry(const QString &localPath, bool isDir,
 // old name until restart.
 QString cachedIdName(const QFileInfo &info, bool group)
 {
-    static QMutex mutex;
-    static QHash<quint64, QString> names;
+    static auto *mutex = new QMutex;
+    static auto *names = new QHash<quint64, QString>;
     const quint64 key = (quint64(group) << 32) | (group ? info.groupId() : info.ownerId());
     {
-        QMutexLocker locker(&mutex);
-        const auto it = names.constFind(key);
-        if (it != names.constEnd())
+        QMutexLocker locker(mutex);
+        const auto it = names->constFind(key);
+        if (it != names->constEnd())
             return *it;
     }
     const QString name = group ? info.group() : info.owner();
-    QMutexLocker locker(&mutex);
-    names.insert(key, name);
+    QMutexLocker locker(mutex);
+    names->insert(key, name);
     return name;
 }
 
@@ -867,7 +867,7 @@ QVariant FileSystemModel::data(const QModelIndex &index, int role) const
         if (entry.isDir)
             return QVariant(-1);
         requestEntryDetails(index, entry);
-        return QVariant(entry.size);
+        return entry.statted ? QVariant(entry.size) : QVariant(qint64(-1));
     case FileModifiedRole:
         requestEntryDetails(index, entry);
         return entry.modifiedMs == kNoTime ? QDateTime()
@@ -1949,6 +1949,7 @@ bool FileSystemModel::applyLocalDiff(const QList<Entry> &newEntries)
 
 void FileSystemModel::reloadTrash()
 {
+    setIsLoading(true);
     const auto scan = [sortColumn = m_sortColumn, sortAscending = m_sortAscending, hiddenLast = m_hiddenLast]() {
         return scanTrash(sortColumn, sortAscending, hiddenLast);
     };
@@ -2029,8 +2030,9 @@ QList<QVariantMap> FileSystemModel::scanTrash(const QString &sortColumn, bool so
 QVariantMap FileSystemModel::countFolderItems(const QStringList &paths)
 {
     QVariantMap result;
+    const MountTable mounts;
     for (const QString &path : paths) {
-        if (path.isEmpty() || !QFileInfo(path).isDir())
+        if (path.isEmpty() || mounts.isMountPoint(QDir::cleanPath(path)) || !QFileInfo(path).isDir())
             continue;
         int count = 0;
         QDirIterator it(path, QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
@@ -2143,18 +2145,46 @@ QVariantMap FileSystemModel::localFileProperties(const QString &normalizedPath)
             props["sizeText"] = QStringLiteral("Folder");
             props["size"] = QVariant(static_cast<qint64>(-1));
         } else {
-            QDir dir(normalizedPath);
-            auto allEntries = dir.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden);
+            const MountTable mounts;
             int fileCount = 0, folderCount = 0;
-            for (const auto &e : allEntries) {
-                if (e.isDir()) ++folderCount;
-                else ++fileCount;
+            const QByteArray dirBytes = QFile::encodeName(normalizedPath);
+            if (DIR *dir = ::opendir(dirBytes.constData())) {
+                QByteArray childBytes = dirBytes;
+                if (!childBytes.endsWith('/'))
+                    childBytes += '/';
+                const qsizetype prefixLen = childBytes.size();
+                while (const struct dirent *e = ::readdir(dir)) {
+                    const char *name = e->d_name;
+                    if (name[0] == '.' && (name[1] == '\0' || (name[1] == '.' && name[2] == '\0')))
+                        continue;
+                    if (e->d_type == DT_DIR) {
+                        ++folderCount;
+                        continue;
+                    }
+                    if (e->d_type == DT_REG) {
+                        ++fileCount;
+                        continue;
+                    }
+                    childBytes.truncate(prefixLen);
+                    childBytes += name;
+                    if (mounts.isMountPoint(QDir::cleanPath(QFile::decodeName(childBytes)))) {
+                        ++folderCount;
+                        continue;
+                    }
+                    struct stat st;
+                    if (::stat(childBytes.constData(), &st) == 0 && S_ISDIR(st.st_mode))
+                        ++folderCount;
+                    else
+                        ++fileCount;
+                }
+                ::closedir(dir);
             }
-            props["containedItems"] = allEntries.count();
+            const int totalCount = fileCount + folderCount;
+            props["containedItems"] = totalCount;
             props["containedFiles"] = fileCount;
             props["containedFolders"] = folderCount;
-            props["contentText"] = QString("%1 items (%2 files, %3 folders)").arg(allEntries.count()).arg(fileCount).arg(folderCount);
-            props["sizeText"] = QString("%1 items").arg(allEntries.count());
+            props["contentText"] = QString("%1 items (%2 files, %3 folders)").arg(totalCount).arg(fileCount).arg(folderCount);
+            props["sizeText"] = QString("%1 items").arg(totalCount);
             props["size"] = QVariant(static_cast<qint64>(-1));
         }
     } else {
@@ -2362,16 +2392,21 @@ static QStringList applicationDataDirs()
 static QString runHostTool(const QString &program, const QStringList &arguments,
                            int timeoutMs)
 {
-    QProcess proc;
+    auto *proc = new QProcess;
     if (runningInFlatpak()) {
         QStringList args;
         args << QStringLiteral("--host") << program << arguments;
-        proc.start(QStringLiteral("flatpak-spawn"), args);
+        proc->start(QStringLiteral("flatpak-spawn"), args);
     } else {
-        proc.start(program, arguments);
+        proc->start(program, arguments);
     }
-    proc.waitForFinished(timeoutMs);
-    return QString::fromUtf8(proc.readAllStandardOutput());
+    if (!proc->waitForFinished(timeoutMs)) {
+        stopFilesystemProcess(proc);
+        return {};
+    }
+    const QString out = QString::fromUtf8(proc->readAllStandardOutput());
+    delete proc;
+    return out;
 }
 
 static QString desktopFileName(const QString &desktopId)
@@ -2661,31 +2696,67 @@ QVariantList FileSystemModel::collectPathSuggestions(const QString &input, int l
         return 100000 - (lastMatch - firstMatch) * 100 - nameSize;
     };
 
-    QList<QPair<int, QFileInfo>> rankedEntries;
-    const QFileInfoList entries = dir.entryInfoList(filters, QDir::Name | QDir::IgnoreCase);
-    rankedEntries.reserve(entries.size());
-    for (const QFileInfo &entry : entries) {
-        const int score = matchScore(entry.fileName());
-        if (score >= 0)
-            rankedEntries.append({score, entry});
+    struct DirSuggestion {
+        int score;
+        QString name;
+        QString absolutePath;
+    };
+    QList<DirSuggestion> rankedEntries;
+    const MountTable mounts;
+    const QByteArray dirBytes = QFile::encodeName(parentPath);
+    if (DIR *rawDir = ::opendir(dirBytes.constData())) {
+        QByteArray childBytes = dirBytes;
+        if (!childBytes.endsWith('/'))
+            childBytes += '/';
+        const qsizetype prefixLen = childBytes.size();
+        const bool includeHidden = (filters & QDir::Hidden) != 0;
+        while (const struct dirent *e = ::readdir(rawDir)) {
+            const char *rawName = e->d_name;
+            if (rawName[0] == '.') {
+                if (rawName[1] == '\0' || (rawName[1] == '.' && rawName[2] == '\0'))
+                    continue;
+                if (!includeHidden)
+                    continue;
+            }
+            const QString name = QFile::decodeName(rawName);
+            const int score = matchScore(name);
+            if (score < 0)
+                continue;
+
+            bool isDirectory = (e->d_type == DT_DIR);
+            if (!isDirectory && (e->d_type == DT_LNK || e->d_type == DT_UNKNOWN)) {
+                childBytes.truncate(prefixLen);
+                childBytes += rawName;
+                const QString decoded = QDir::cleanPath(QFile::decodeName(childBytes));
+                if (mounts.isMountPoint(decoded)) {
+                    isDirectory = true;
+                } else {
+                    struct stat st;
+                    isDirectory = (::stat(childBytes.constData(), &st) == 0 && S_ISDIR(st.st_mode));
+                }
+            }
+            if (!isDirectory)
+                continue;
+
+            const QString absolutePath = QDir::cleanPath(
+                parentPath == QLatin1String("/") ? (parentPath + name) : (parentPath + QLatin1Char('/') + name));
+            rankedEntries.append({score, name, absolutePath});
+        }
+        ::closedir(rawDir);
     }
 
     std::sort(rankedEntries.begin(), rankedEntries.end(), [](const auto &left, const auto &right) {
-        if (left.first != right.first)
-            return left.first > right.first;
-        return QString::compare(left.second.fileName(), right.second.fileName(),
-                                Qt::CaseInsensitive) < 0;
+        if (left.score != right.score)
+            return left.score > right.score;
+        return QString::compare(left.name, right.name, Qt::CaseInsensitive) < 0;
     });
 
     for (const auto &rankedEntry : rankedEntries) {
-        const QFileInfo &entry = rankedEntry.second;
-        const QString name = entry.fileName();
-
         QVariantMap suggestion;
-        const QString absolutePath = QDir::cleanPath(entry.absoluteFilePath());
-        suggestion.insert(QStringLiteral("path"), absolutePath);
-        suggestion.insert(QStringLiteral("displayPath"), preferTildeDisplay ? displayPathForSuggestion(absolutePath) : absolutePath);
-        suggestion.insert(QStringLiteral("name"), name);
+        suggestion.insert(QStringLiteral("path"), rankedEntry.absolutePath);
+        suggestion.insert(QStringLiteral("displayPath"),
+                          preferTildeDisplay ? displayPathForSuggestion(rankedEntry.absolutePath) : rankedEntry.absolutePath);
+        suggestion.insert(QStringLiteral("name"), rankedEntry.name);
         suggestions.append(suggestion);
 
         if (limit > 0 && suggestions.size() >= limit)

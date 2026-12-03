@@ -1316,8 +1316,13 @@ FocusScope {
                 target: typeof fsModel !== "undefined" ? fsModel : null
                 ignoreUnknownSignals: true
                 function onPropertiesReady(path, properties) {
-                    if (path === previewColumn.fileProps.path)
-                        previewColumn.fileProps = properties
+                    if (path !== previewColumn.previewFilePath || path !== previewColumn.fileProps.path)
+                        return
+                    const typeChanged = properties.mimeType !== previewColumn.fileProps.mimeType
+                        || properties.isDir !== previewColumn.fileProps.isDir
+                    previewColumn.fileProps = properties
+                    if (typeChanged)
+                        previewLoader.reload()
                 }
             }
             readonly property var textPreview: previewLoader.textPreview
@@ -1329,6 +1334,7 @@ FocusScope {
 
             PreviewLoader {
                 id: previewLoader
+                active: root.visible
                 path: previewColumn.isRemoteUri ? "" : previewColumn.previewFilePath
                 kind: previewColumn.previewKind
                 onPdfPageCountChanged: {

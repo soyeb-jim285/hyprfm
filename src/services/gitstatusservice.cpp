@@ -134,6 +134,15 @@ void GitStatusService::startFindRepoRoot(const QString &path)
     auto *process = new QProcess(this);
     m_repoProcess = process;
 
+    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart)
+            return;
+        if (process == m_repoProcess)
+            m_repoProcess = nullptr;
+        process->deleteLater();
+        emit statusChanged();
+    });
+
     connect(process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
             this, [this, process](int exitCode, QProcess::ExitStatus) {
         if (process != m_repoProcess) {
@@ -154,8 +163,14 @@ void GitStatusService::startFindRepoRoot(const QString &path)
 
         m_repoRoot = repoRoot;
         const QString newIndex = m_repoRoot + QStringLiteral("/.git/index");
-        if (QFileInfo::exists(newIndex) && !m_indexWatcher->files().contains(newIndex))
-            m_indexWatcher->addPath(newIndex);
+        watchFilesystemTask(this, MountTable().forPath(newIndex), [newIndex]() {
+            return QFileInfo::exists(newIndex);
+        }, [this, newIndex](bool exists) {
+            if (exists && m_repoRoot + QStringLiteral("/.git/index") == newIndex
+                && !m_indexWatcher->files().contains(newIndex)) {
+                m_indexWatcher->addPath(newIndex);
+            }
+        });
 
         scheduleGitStatus();
     });
@@ -174,12 +189,27 @@ void GitStatusService::queryGitStatus()
         return;
 
     stopFilesystemProcess(m_gitProcess);
-    m_gitProcess = new QProcess(this);
+    auto *process = new QProcess(this);
+    m_gitProcess = process;
 
-    connect(m_gitProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart)
+            return;
+        if (process == m_gitProcess)
+            m_gitProcess = nullptr;
+        process->deleteLater();
+        emit statusChanged();
+    });
+
+    connect(process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
             this, &GitStatusService::onGitStatusFinished);
 
-    startGitTool(m_gitProcess,
+    QTimer::singleShot(5000, this, [this, process = QPointer(process)]() {
+        if (process && process == m_gitProcess && process->state() != QProcess::NotRunning)
+            process->kill();
+    });
+
+    startGitTool(process,
                  {QStringLiteral("-C"), m_repoRoot, QStringLiteral("status"),
                   QStringLiteral("--porcelain=v1"),
                   QStringLiteral("-z"),
@@ -279,35 +309,39 @@ void GitStatusService::onGitStatusFinished(int exitCode, QProcess::ExitStatus ex
 
 void GitStatusService::onGitIndexChanged(const QString &path)
 {
-    // QFileSystemWatcher may auto-remove the path after change; re-add it
-    if (!m_indexWatcher->files().contains(path) && QFileInfo::exists(path))
-        m_indexWatcher->addPath(path);
+    // QFileSystemWatcher may auto-remove the path after change; re-add it off-thread
+    if (!m_indexWatcher->files().contains(path)) {
+        watchFilesystemTask(this, MountTable().forPath(path), [path]() {
+            return QFileInfo::exists(path);
+        }, [this, path](bool exists) {
+            if (exists && !m_indexWatcher->files().contains(path))
+                m_indexWatcher->addPath(path);
+        });
+    }
 
     scheduleGitStatus();
 }
 
 void GitStatusService::markParentsDirty(const QString &filePath)
 {
-    QDir dir(filePath);
-    // Move to parent of the file
-    if (!dir.cdUp())
-        return;
-
-    while (dir.absolutePath() != m_repoRoot) {
-        const QString dirPath = dir.absolutePath();
+    QString dirPath = QDir::cleanPath(filePath);
+    while (true) {
+        const qsizetype slash = dirPath.lastIndexOf(QLatin1Char('/'));
+        if (slash <= 0)
+            break;
+        dirPath.truncate(slash);
+        if (dirPath == m_repoRoot)
+            break;
         if (m_dirtyDirs.contains(dirPath))
             break; // Already marked, parents are too
         m_dirtyDirs.insert(dirPath, true);
-        if (!dir.cdUp())
-            break;
     }
 }
 
 bool GitStatusService::isRemotePath(const QString &path) const
 {
-    return path.startsWith(QStringLiteral("smb://")) ||
-           path.startsWith(QStringLiteral("sftp://")) ||
-           path.startsWith(QStringLiteral("ftp://")) ||
-           path.startsWith(QStringLiteral("trash://")) ||
-           isCloudMountPath(path);
+    return path.isEmpty()
+        || path.contains(QStringLiteral("://"))
+        || !QDir::isAbsolutePath(path)
+        || isCloudMountPath(path);
 }

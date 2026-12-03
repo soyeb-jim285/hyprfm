@@ -19,8 +19,12 @@ FocusScope {
         target: root.fileModel
         ignoreUnknownSignals: true
         function onPropertiesReady(path, properties) {
-            if (root.active && path === root.fileProps.path)
-                root.fileProps = properties
+            if (!root.active || path !== root.filePath || path !== root.fileProps.path)
+                return
+            const typeChanged = properties.mimeType !== root.fileProps.mimeType || properties.isDir !== root.fileProps.isDir
+            root.fileProps = properties
+            if (typeChanged)
+                previewLoader.reload()
         }
     }
     readonly property var textPreview: previewLoader.textPreview
@@ -184,6 +188,7 @@ FocusScope {
 
     PreviewLoader {
         id: previewLoader
+        active: root.active
         path: root.isRemoteUri ? "" : root.filePath
         kind: root.previewKind
         onPdfPageCountChanged: {

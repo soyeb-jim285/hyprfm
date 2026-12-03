@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFutureWatcher>
@@ -8,6 +9,7 @@
 #include <QProcess>
 #include <QPointer>
 #include <QThreadPool>
+#include <mutex>
 #include <type_traits>
 #include <utility>
 
@@ -60,6 +62,17 @@ inline QThreadPool *filesystemTaskPool(const QByteArray &mount)
     // another mount's worker slots nor make Qt join the global pool on exit.
     // Keep one pool for each mount that still has work; idle pools can expire.
     static auto *pools = new QHash<QByteArray, QThreadPool *>;
+    static std::once_flag quitHookOnce;
+    std::call_once(quitHookOnce, []() {
+        if (auto *app = QCoreApplication::instance()) {
+            QObject::connect(app, &QCoreApplication::aboutToQuit, app, []() {
+                for (QThreadPool *pool : std::as_const(*pools)) {
+                    if (pool && pool->activeThreadCount() > 0)
+                        pool->waitForDone(200);
+                }
+            });
+        }
+    });
     for (auto it = pools->begin(); it != pools->end();) {
         if (it.key() != mount && it.value()->activeThreadCount() == 0) {
             delete it.value();

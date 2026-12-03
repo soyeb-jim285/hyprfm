@@ -16,8 +16,9 @@ QtObject {
     // Identifies this panel to PreviewService. Staleness is tracked per
     // requester, so the two panels never cancel one another.
     property string requester: String(loader)
+    property bool active: true
     property bool lightTheme: Theme.base.r * 0.2126 + Theme.base.g * 0.7152 + Theme.base.b * 0.0722 > 0.5
-    onLightThemeChanged: if (path !== "" && kind === "text") reload()
+    onLightThemeChanged: if (active && path !== "" && kind === "text") reload()
 
     // Bound by the owner. Deliberately read at debounce-fire time rather
     // than inside reload(): both derive from the owner's fileProps, which is
@@ -62,6 +63,7 @@ QtObject {
         _debounce.stop()
         previewService.cancelPreview(requester)
         loading = false
+        clear()
     }
 
     function reload() {
