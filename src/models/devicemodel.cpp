@@ -1259,8 +1259,17 @@ void DeviceModel::mount(int index)
     mountUDisksFilesystem(udisksObjectPathFor(devicePath), fsType, label);
 }
 
+void DeviceModel::cancelUnlock(const QString &devicePath)
+{
+    if (m_unlockingDevices.contains(devicePath))
+        m_canceledUnlocks.insert(devicePath);
+}
+
 void DeviceModel::unlock(const QString &devicePath, const QString &passphrase)
 {
+    if (m_unlockingDevices.contains(devicePath))
+        return;
+
     QString label = QFileInfo(devicePath).fileName();
     for (const DeviceEntry &entry : std::as_const(m_devices)) {
         if (entry.devicePath == devicePath) {
@@ -1269,6 +1278,9 @@ void DeviceModel::unlock(const QString &devicePath, const QString &passphrase)
         }
     }
 
+    m_unlockingDevices.insert(devicePath);
+    m_canceledUnlocks.remove(devicePath);
+
     QDBusMessage msg = QDBusMessage::createMethodCall(
         QStringLiteral("org.freedesktop.UDisks2"),
         udisksObjectPathFor(devicePath),
@@ -1276,13 +1288,17 @@ void DeviceModel::unlock(const QString &devicePath, const QString &passphrase)
         QStringLiteral("Unlock"));
     msg << passphrase << QVariant::fromValue(QVariantMap{});
 
-    QDBusPendingCall pending = QDBusConnection::systemBus().asyncCall(msg);
+    QDBusPendingCall pending = QDBusConnection::systemBus().asyncCall(msg, 300000);
     auto *watcher = new QDBusPendingCallWatcher(pending, this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this,
             [this, watcher, devicePath, label]() {
         watcher->deleteLater();
+        m_unlockingDevices.remove(devicePath);
+        const bool wasCanceled = m_canceledUnlocks.remove(devicePath);
         QDBusPendingReply<QDBusObjectPath> reply = *watcher;
         if (reply.isError()) {
+            if (wasCanceled)
+                return;
             const QString err = reply.error().message();
             QString friendly;
             if (isWrongPassphraseError(err))
@@ -1294,9 +1310,57 @@ void DeviceModel::unlock(const QString &devicePath, const QString &passphrase)
             emit unlockFailed(devicePath, friendly);
             return;
         }
+        refreshAsync();
+        if (wasCanceled)
+            return;
         emit deviceUnlocked(devicePath);
-        refresh();
-        mountUDisksFilesystem(reply.value().path(), QString(), label);
+        probeAndMountUnlockedObject(reply.value().path(), label);
+    });
+}
+
+void DeviceModel::probeAndMountUnlockedObject(const QString &objectPath, const QString &fallbackLabel)
+{
+    QDBusMessage introspectMsg = QDBusMessage::createMethodCall(
+        QStringLiteral("org.freedesktop.UDisks2"),
+        objectPath,
+        QStringLiteral("org.freedesktop.DBus.Introspectable"),
+        QStringLiteral("Introspect"));
+    QDBusPendingCall introspectPending = QDBusConnection::systemBus().asyncCall(introspectMsg, 10000);
+    auto *introspectWatcher = new QDBusPendingCallWatcher(introspectPending, this);
+    connect(introspectWatcher, &QDBusPendingCallWatcher::finished, this,
+            [this, introspectWatcher, objectPath, fallbackLabel]() {
+        introspectWatcher->deleteLater();
+        QDBusPendingReply<QString> xmlReply = *introspectWatcher;
+        if (!xmlReply.isError()
+            && !xmlReply.value().contains(QStringLiteral("org.freedesktop.UDisks2.Filesystem"))) {
+            // Cleartext device holds LVM, partition table, swap, etc. (not directly mountable).
+            refreshAsync();
+            return;
+        }
+
+        QDBusMessage propsMsg = QDBusMessage::createMethodCall(
+            QStringLiteral("org.freedesktop.UDisks2"),
+            objectPath,
+            QStringLiteral("org.freedesktop.DBus.Properties"),
+            QStringLiteral("GetAll"));
+        propsMsg << QStringLiteral("org.freedesktop.UDisks2.Block");
+        QDBusPendingCall propsPending = QDBusConnection::systemBus().asyncCall(propsMsg, 10000);
+        auto *propsWatcher = new QDBusPendingCallWatcher(propsPending, this);
+        connect(propsWatcher, &QDBusPendingCallWatcher::finished, this,
+                [this, propsWatcher, objectPath, fallbackLabel]() {
+            propsWatcher->deleteLater();
+            QString fsType;
+            QString label = fallbackLabel;
+            QDBusPendingReply<QVariantMap> propsReply = *propsWatcher;
+            if (!propsReply.isError()) {
+                const QVariantMap props = propsReply.value();
+                fsType = props.value(QStringLiteral("IdType")).toString().toLower();
+                const QString idLabel = props.value(QStringLiteral("IdLabel")).toString();
+                if (!idLabel.isEmpty())
+                    label = idLabel;
+            }
+            mountUDisksFilesystem(objectPath, fsType, label);
+        });
     });
 }
 
@@ -1310,7 +1374,7 @@ void DeviceModel::mountUDisksFilesystem(const QString &objectPath, const QString
         QStringLiteral("Mount"));
     msg << QVariant::fromValue(QVariantMap{});
 
-    QDBusPendingCall pending = QDBusConnection::systemBus().asyncCall(msg);
+    QDBusPendingCall pending = QDBusConnection::systemBus().asyncCall(msg, 300000);
     auto *watcher = new QDBusPendingCallWatcher(pending, this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this,
             [this, watcher, fsType, label]() {

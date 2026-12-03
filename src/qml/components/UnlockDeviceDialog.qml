@@ -63,7 +63,13 @@ Q.Dialog {
         root.confirmed(pass)
     }
 
-    onRejected: passphraseField.text = ""
+    onRejected: {
+        passphraseField.text = ""
+        if (root.checking && root.devicePath !== "" && typeof devices !== "undefined" && devices)
+            devices.cancelUnlock(root.devicePath)
+        root.checking = false
+        root.devicePath = ""
+    }
 
     TextField {
         id: passphraseField

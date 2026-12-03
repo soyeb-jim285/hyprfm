@@ -746,6 +746,7 @@ ApplicationWindow {
             && sidebarPanel.renamingBookmarkIndex < 0
             && !root.isShown(root.newFolderDialog)
             && !root.isShown(root.newFileDialog)
+            && !root.isShown(root.unlockDeviceDialog)
             && !root.inlineEditActive()
             && !root.isShown(root.conflictDialog)
             && !root.isShown(root.deleteConfirmDialog)
@@ -805,6 +806,7 @@ ApplicationWindow {
         if (toolbar.pathEditing || sidebarPanel.renamingBookmarkIndex >= 0) return false
         const dialogs = [root.renameDialog, root.bulkRenameDialog, root.newFolderDialog,
             root.newFileDialog, root.settingsPanel, root.shortcutsDialog, root.propertiesDialog,
+            root.unlockDeviceDialog,
             root.deleteConfirmDialog, root.conflictDialog, root.emptyTrashConfirmDialog,
             root.remoteConnectDialog, root.customActionConfirmDialog, root.terminalPasteConfirmDialog,
             root.runExecutableDialog]
@@ -4241,6 +4243,7 @@ ApplicationWindow {
                  && !root.isShown(root.renameDialog)
                  && !root.isShown(root.newFolderDialog)
                  && !root.isShown(root.newFileDialog)
+                 && !root.isShown(root.unlockDeviceDialog)
                  && !root.isShown(root.deleteConfirmDialog)
                  && !root.isShown(root.emptyTrashConfirmDialog)
         onActivated: root.closeSearch()
@@ -5115,6 +5118,8 @@ ApplicationWindow {
             toast.show(message, "error")
         }
         function onUnlockRequested(devicePath, name) {
+            if (!root.active && !root.isShown(root.unlockDeviceDialog))
+                return
             unlockDeviceDialogLoader.active = true
             root.unlockDeviceDialog.openFor(devicePath, name)
         }
@@ -5122,12 +5127,12 @@ ApplicationWindow {
             var dialog = root.unlockDeviceDialog
             if (dialog && dialog.visible && dialog.devicePath === devicePath)
                 dialog.failed(message)
-            else
+            else if (root.active)
                 toast.show(message, "error")
         }
         function onDeviceUnlocked(devicePath) {
             var dialog = root.unlockDeviceDialog
-            if (dialog && dialog.devicePath === devicePath)
+            if (dialog && dialog.visible && dialog.devicePath === devicePath)
                 dialog.succeeded()
         }
     }

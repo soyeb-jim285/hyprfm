@@ -77,6 +77,7 @@ public:
     // deviceMounted or mountError).  By device path: the row may move while the
     // user types.
     Q_INVOKABLE void unlock(const QString &devicePath, const QString &passphrase);
+    Q_INVOKABLE void cancelUnlock(const QString &devicePath);
 
     // A readable name for a filesystem without a label, e.g. "2.0 TB FAT
     // volume", in place of the UUID that names its automatic mount point.
@@ -121,6 +122,7 @@ private:
     void applyFuseUsage(const QString &mountPoint, qint64 total, qint64 free);
     void mountUDisksFilesystem(const QString &objectPath, const QString &fsType,
                                const QString &label);
+    void probeAndMountUnlockedObject(const QString &objectPath, const QString &fallbackLabel);
 
     // Size of each user FUSE mount, as last answered, so a refresh shows it at once;
     // probes in flight, at most one per mount (a hung daemon keeps its probe).
@@ -132,6 +134,8 @@ private:
     std::shared_ptr<FuseProbeContext> m_fuseProbeContext = std::make_shared<FuseProbeContext>();
     QHash<QString, FuseUsage> m_fuseUsage;
     QSet<QString> m_fuseProbesPending;
+    QSet<QString> m_unlockingDevices;
+    QSet<QString> m_canceledUnlocks;
 
     QList<DeviceEntry> m_devices;
     GVolumeMonitor *m_volumeMonitor = nullptr;
