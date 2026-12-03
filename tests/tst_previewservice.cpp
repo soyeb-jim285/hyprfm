@@ -5,14 +5,19 @@
 #include <sys/stat.h>
 #include <QDir>
 #include <QFile>
+#include <QImage>
 #include <QPainter>
 #include <QPdfWriter>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QStandardPaths>
+#include <QSvgRenderer>
 #include <QTemporaryDir>
+#include <QTextDocument>
 #include <QUuid>
 
 #include "services/previewservice.h"
+#include "services/markdownpreview.h"
 
 class TestPreviewService : public QObject
 {
@@ -309,6 +314,183 @@ private slots:
         QVERIFY2(html.contains("<em>"), qPrintable(html.left(200)));
         // Raw source must not leak through as the body.
         QVERIFY2(!html.contains("# Title"), qPrintable(html.left(200)));
+    }
+
+    void testMarkdownPreviewRendersGraphicsAndTasks()
+    {
+        if (!md2htmlAvailable())
+            QSKIP("md2html not found in PATH");
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QFile file(dir.filePath("graphics.md"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("# Graphics\n"
+                   "\n"
+                   "- [x] Done\n"
+                   "- [ ] Pending\n"
+                   "\n"
+                   "> ~~~svg\n"
+                   "> <svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 60 40\">\n"
+                   ">   <rect width=\"60\" height=\"40\" fill=\"#de251e\"/>\n"
+                   "> </svg>\n"
+                   "> ~~~\n"
+                   "\n"
+                   "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"30\">\n"
+                   "  <circle cx=\"20\" cy=\"15\" r=\"10\" fill=\"#229a50\"/>\n"
+                   "</svg>\n"
+                   "\n"
+                   "```svg\n"
+                   "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"60\" height=\"40\">\n"
+                   "  <image href=\"https://tracker.invalid/pixel.png\" width=\"60\" height=\"40\"/>\n"
+                   "</svg>\n"
+                   "```\n"
+                   "\n"
+                   "```xml\n"
+                   "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"60\" height=\"40\"/>\n"
+                   "```\n"
+                   "\n"
+                   "![Local figure](images/plot.svg)\n");
+        file.close();
+
+        PreviewService service;
+        const QString html = service.loadTextPreview(file.fileName()).value("html").toString();
+        QCOMPARE(html.count("data:image/svg+xml;base64,"), 2);
+        const QRegularExpression imageData("data:image/svg[+]xml;base64,([A-Za-z0-9+/=]+)");
+        const auto firstImage = imageData.match(html);
+        QSvgRenderer renderer(QByteArray::fromBase64(firstImage.captured(1).toLatin1()));
+        QVERIFY(renderer.isValid());
+        QImage diagram(renderer.defaultSize(), QImage::Format_ARGB32_Premultiplied);
+        diagram.fill(Qt::transparent);
+        QPainter painter(&diagram);
+        renderer.render(&painter);
+        painter.end();
+        QCOMPARE(diagram.pixelColor(diagram.width() / 2, diagram.height() / 2), QColor("#de251e"));
+        QVERIFY(html.contains("&#9745;"));
+        QVERIFY(html.contains("&#9744;"));
+        QVERIFY(html.contains("&lt;image href="));
+        QVERIFY(html.contains("images/plot.svg"));
+    }
+
+    void testMarkdownPreviewRendersMathOutsideCode()
+    {
+#ifndef HYPRFM_MARKDOWN_MATH
+        QSKIP("Built without JKQTMathText");
+#else
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QFile file(dir.filePath("equations.md"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("An inline $x_1^2$ and \\(\\sqrt{x}\\).\n"
+                   "\n"
+                   "\\[\n"
+                   "\\frac{a}{b}\n"
+                   "\\]\n"
+                   "\n"
+                   "$$\\sum_{i=1}^{n} i$$\n"
+                   "\n"
+                   "Prices $5 and $10 are ordinary text.\n"
+                   "\n"
+                   "Literal `$x^2$` and \\$z+1$.\n"
+                   "\n"
+                   "```sh\n"
+                   "printf '%s' '$x^2$'\n"
+                   "```\n"
+                   "\n"
+                   "An unsupported $\\HyprfmUnknownCommand{1}$ stays readable.\n");
+        file.close();
+
+        PreviewService service;
+        const auto preview = [&](bool lightTheme) {
+            return service.loadTextPreview(file.fileName(), 4096, 100, lightTheme).value("html").toString();
+        };
+        const QString dark = preview(false);
+        const QString light = preview(true);
+        QCOMPARE(dark.count("data:image/svg+xml;base64,"), 4);
+        QCOMPARE(light.count("data:image/svg+xml;base64,"), 4);
+        QVERIFY(dark != light);
+        const QRegularExpression equationSvg("data:image/svg[+]xml;base64,([A-Za-z0-9+/=]+)#hyprfm-svg,");
+        auto equations = equationSvg.globalMatch(dark);
+        while (equations.hasNext()) {
+            const QByteArray svg = QByteArray::fromBase64(equations.next().captured(1).toLatin1());
+            QVERIFY(svg.contains("<path"));
+            QVERIFY(!svg.contains("<text"));
+            QVERIFY(!svg.contains("<image"));
+        }
+        QVERIFY(dark.contains("$5 and $10"));
+        QVERIFY(dark.contains("$x^2$"));
+        QVERIFY(dark.contains("$z+1$"));
+        QVERIFY(dark.contains("$\\HyprfmUnknownCommand{1}$"));
+#endif
+    }
+
+    void testHtmlPreviewAndLiteralSource()
+    {
+        QTemporaryDir dir;
+        QFile file(dir.filePath("notes.xhtml"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        const QByteArray html = "<html><head><link rel=stylesheet href=https://blocked.invalid/a.css>"
+                                "<style>@import 'https://blocked.invalid/b.css';</style></head>"
+                                "<body><h1>Heading</h1><script>hidden()</script>"
+                                "<p style='background-image:url(https://blocked.invalid/p.png)'>Text</p>"
+                                "<img src=&#104;ttps://blocked.invalid/c.png>"
+                                "<img src='local.png' src='https://blocked.invalid/d.png'>"
+                                "<table><tr><td>Cell</td></tr></table></body></html>";
+        QCOMPARE(file.write(html), html.size());
+        file.close();
+
+        PreviewService service;
+        QVERIFY(service.hasSourceView(file.fileName()));
+        const auto rendered = service.loadTextPreview(file.fileName());
+        QVERIFY(rendered.value("htmlDocument").toBool());
+        const auto rich = rendered.value("html").toString();
+        QVERIFY(rich.contains("<h1>Heading</h1>"));
+        QVERIFY(rich.contains("local.png"));
+        QVERIFY(rich.contains("border=\"1\""));
+        QVERIFY(!rich.contains("blocked.invalid"));
+        QVERIFY(!rich.contains("hidden()"));
+
+        const auto source = service.loadTextPreview(file.fileName(), 4096, 40, false, true);
+        QCOMPARE(source.value("content").toString(), QString::fromUtf8(html));
+        QVERIFY(!source.value("htmlDocument").toBool());
+    }
+
+    void testLiteralSourceHighlighting_data()
+    {
+        QTest::addColumn<QString>("extension");
+        QTest::addColumn<QByteArray>("source");
+        QTest::newRow("markdown") << QString("md") << QByteArray("# Heading\n\n`code`\n");
+        QTest::newRow("html") << QString("html") << QByteArray("<h1>Heading</h1>");
+        QTest::newRow("xht") << QString("XHT") << QByteArray("<h1>Heading</h1>");
+        QTest::newRow("svg") << QString("svg") << QByteArray("<svg width=\"30\"></svg>\n");
+        QTest::newRow("json") << QString("json") << QByteArray("{ \"value\": 42 }\n");
+        QTest::newRow("csv") << QString("csv") << QByteArray("Name,Value\n\"a,b\",42\n");
+        QTest::newRow("tsv") << QString("tsv") << QByteArray("Name\tValue\n\"a,b\"\t42\n");
+    }
+
+    void testLiteralSourceHighlighting()
+    {
+        if (!batAvailable())
+            QSKIP("bat not installed");
+        QFETCH(QString, extension);
+        QFETCH(QByteArray, source);
+        QTemporaryDir dir;
+        QFile file(dir.filePath("example." + extension));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(source), source.size());
+        file.close();
+
+        PreviewService service;
+        for (const bool lightTheme : {false, true}) {
+            const auto preview = service.loadTextPreview(file.fileName(), 4096, 40, lightTheme, true);
+            const QString highlighted = preview.value("html").toString();
+            QVERIFY(preview.value("usesBat").toBool());
+            QVERIFY(highlighted.contains("<span style=\"color:"));
+            QCOMPARE(preview.value("content").toString(), QString::fromUtf8(source));
+            QTextDocument document;
+            document.setHtml(highlighted);
+            QCOMPARE(document.toPlainText(), QString::fromUtf8(source));
+        }
     }
 
     void testMarkdownTablesGetBorders()
@@ -608,6 +790,171 @@ private slots:
         QStringList requesters{spy.at(0).at(0).toString(), spy.at(1).at(0).toString()};
         requesters.sort();
         QCOMPARE(requesters, (QStringList{"miller", "quick"}));
+    }
+
+    void testMarkdownRejectsForgedSvgMarkerAndOfflineBypasses()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString notePath = dir.filePath(QStringLiteral("note.md"));
+        const QString outside = dir.filePath(QStringLiteral("secret.svg"));
+        const QString subDir = dir.filePath(QStringLiteral("sub"));
+        QVERIFY(QDir().mkpath(subDir));
+        {
+            QFile f(outside);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("<svg xmlns='http://www.w3.org/2000/svg'><rect width='10' height='10'/></svg>");
+        }
+        const QString forgedData = QStringLiteral("data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=#hyprfm-svg,forged");
+        const QString md = QStringLiteral(
+            "![forged](%1)\n\n"
+            "<img src=\"../secret.svg\">\n\n"
+            "<img src=\"https://example.com/pixel.png\" onerror=\"alert(1)\">\n")
+            .arg(forgedData);
+        const QString mdHtml = renderMarkdownPreview(md, false, subDir + QStringLiteral("/doc.md"));
+        QVERIFY(!mdHtml.contains(QStringLiteral("#hyprfm-svg")));
+        QVERIFY(!mdHtml.contains(QStringLiteral("https://example.com/pixel.png")));
+        QVERIFY(!mdHtml.contains(QStringLiteral("onerror")));
+        QVERIFY(!mdHtml.contains(outside));
+
+        // Direct HTML preview also strips unspaced attributes and external images.
+        const QString rawHtml = renderHtmlPreview(
+            QStringLiteral("<p><img alt=\"a\"src=\"https://example.com/pixel.png\" onerror=\"alert(1)\"></p>"),
+            false, subDir + QStringLiteral("/doc.html"));
+        QVERIFY(!rawHtml.contains(QStringLiteral("https://example.com/pixel.png")));
+        QVERIFY(!rawHtml.contains(QStringLiteral("onerror")));
+
+        // Forged data URL with fake marker token must not be trusted by prepareMarkdownGraphics.
+        PreviewService service;
+        QTextDocument doc;
+        const QVariantMap prepared = service.prepareMarkdownGraphics(
+            &doc, QStringLiteral("<p><img src=\"%1\" hyprfm-md-tok=\"forged\"></p>").arg(forgedData));
+        QCOMPARE(prepared.value(QStringLiteral("images")).toList().size(), 0);
+        Q_UNUSED(notePath);
+    }
+
+    // A figure as a plotting library or an editor saves it -- a DOCTYPE, <metadata>, a <style>,
+    // Inkscape's and Sodipodi's own elements -- is drawn, without them; it used to vanish whole,
+    // not even its caption left. One that loads from outside still is not, and says so by its
+    // caption, its source never written.
+    void testMarkdownPreviewDrawsEditorSvgFiguresAndCaptionsRefusedOnes()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        {
+            QFile f(dir.filePath(QStringLiteral("plot.svg")));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"no\"?>\n"
+                    "<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\"\n"
+                    "  \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\">\n"
+                    "<svg xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"60pt\" height=\"40pt\""
+                    " viewBox=\"0 0 60 40\" xmlns=\"http://www.w3.org/2000/svg\" version=\"1.1\""
+                    " xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\""
+                    " xmlns:sodipodi=\"http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd\""
+                    " inkscape:version=\"1.4\">\n"
+                    " <metadata>\n  <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
+                    "<rdf:Description/></rdf:RDF>\n </metadata>\n"
+                    " <sodipodi:namedview id=\"view\" pagecolor=\"#ffffff\"/>\n"
+                    " <defs>\n  <style type=\"text/css\">*{stroke-linejoin: round; stroke-linecap: butt}"
+                    "</style>\n </defs>\n"
+                    " <!-- a comment -->\n"
+                    " <g id=\"figure_1\" inkscape:label=\"Layer 1\">\n"
+                    "  <a href=\"https://example.invalid/page\"><rect width=\"60\" height=\"40\""
+                    " style=\"fill: #de251e\"/></a>\n"
+                    "  <text x=\"5\" y=\"20\" style=\"font-size: 8px\">x &amp; y</text>\n"
+                    " </g>\n</svg>\n");
+        }
+        {
+            QFile f(dir.filePath(QStringLiteral("tracker.svg")));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\">"
+                    "<image href=\"https://tracker.invalid/pixel.png\" width=\"10\" height=\"10\"/></svg>");
+        }
+        const QString md = QStringLiteral(
+            "![The plot](plot.svg)\n\n![A tracking figure](tracker.svg)\n\n"
+            "![A remote one](https://tracker.invalid/pixel.png)\n");
+        const QString html = renderMarkdownPreview(md, true, dir.filePath(QStringLiteral("doc.md")));
+
+        QCOMPARE(html.count(QStringLiteral("data:image/svg+xml;base64,")), 1);
+        const QRegularExpression imageData(QStringLiteral("data:image/svg[+]xml;base64,([A-Za-z0-9+/=]+)"));
+        const QByteArray svg = QByteArray::fromBase64(imageData.match(html).captured(1).toLatin1());
+        for (const char *gone : {"DOCTYPE", "metadata", "rdf:", "sodipodi", "inkscape", "comment",
+                                 "example.invalid"})
+            QVERIFY2(!svg.contains(gone), gone);
+        QVERIFY(svg.contains("stroke-linejoin: round"));      // (its own safe <style> kept)
+        QVERIFY(svg.contains("x &amp; y"));
+        QSvgRenderer renderer(svg);
+        QVERIFY(renderer.isValid());
+        QImage drawn(renderer.defaultSize(), QImage::Format_ARGB32_Premultiplied);
+        drawn.fill(Qt::transparent);
+        QPainter painter(&drawn);
+        renderer.render(&painter);
+        painter.end();
+        QCOMPARE(drawn.pixelColor(drawn.width() - 2, drawn.height() - 2), QColor("#de251e"));
+
+        QVERIFY2(!html.contains(QStringLiteral("tracker.invalid")), qPrintable(html));
+        if (md2htmlAvailable())                               // (Qt's renderer drops the alt)
+            QVERIFY2(html.contains(QStringLiteral("[image: A tracking figure]")), qPrintable(html));
+        QVERIFY(html.contains(QStringLiteral("[image")));      // (the remote one, by Qt's renderer too)
+    }
+
+    // A YAML header is shown as GitHub shows it -- a table of its keys -- not as a rule and a
+    // heading of raw YAML; a document that only opens with a rule keeps it.
+    void testMarkdownPreviewShowsYamlHeaderAsATable()
+    {
+        const QString html = renderMarkdownPreview(QStringLiteral(
+            "---\ntitle: \"Fibre ends: a proposal\"\nsubtitle: 'RD -- 2026'\ntags:\n  - optics\n  - fab\n"
+            "---\n\n# Summary\n\nBody text.\n"), true, QString());
+        QVERIFY2(html.contains(QStringLiteral("<th align=\"left\">title</th><td>Fibre ends: a proposal</td>")),
+                 qPrintable(html));
+        QVERIFY(html.contains(QStringLiteral("<th align=\"left\">subtitle</th><td>RD -- 2026</td>")));
+        QVERIFY(html.contains(QStringLiteral("<th align=\"left\">tags</th><td>optics, fab</td>")));
+        QVERIFY(!html.contains(QStringLiteral("title:")));
+        QVERIFY(html.contains(QStringLiteral("Summary")) && html.contains(QStringLiteral("Body text.")));
+
+        const QString rule = renderMarkdownPreview(
+            QStringLiteral("---\n\nJust a paragraph after a rule.\n\n---\n"), true, QString());
+        QVERIFY(!rule.contains(QStringLiteral("<th")));
+        QVERIFY2(rule.contains(QStringLiteral("Just a paragraph after a rule.")), qPrintable(rule));
+    }
+
+    // Footnotes as GitHub has them: [^name] a raised number in the order first referred to, the
+    // notes numbered at the end; code keeps them as written.
+    void testMarkdownPreviewNumbersFootnotes()
+    {
+        const QString html = renderMarkdownPreview(QStringLiteral(
+            "Bend loss[^loss] and stress[^stress], loss again[^loss].\n\n"
+            "[^stress]: Cold-bend stress, E a / R.\n"
+            "[^loss]: Marcuse's loss,\n    by trident's fibre models.\n\n"
+            "```\nliteral [^loss] in code\n```\n\nInline `[^stress]` too.\n"), true, QString());
+        if (md2htmlAvailable()) {
+            QVERIFY2(html.contains(QStringLiteral(
+                         "Bend loss<sup>1</sup> and stress<sup>2</sup>, loss again<sup>1</sup>")),
+                     qPrintable(html));
+        }
+        QVERIFY(!html.contains(QStringLiteral("Bend loss[^loss]")));
+        const qsizetype first = html.indexOf(QStringLiteral("Marcuse"));
+        const qsizetype second = html.indexOf(QStringLiteral("Cold-bend stress"));
+        QVERIFY(first > 0 && second > first);                 // (numbered as first referred to)
+        QVERIFY(html.contains(QStringLiteral("by trident")));  // (its indented line kept)
+        QVERIFY(html.contains(QStringLiteral("literal [^loss] in code")));
+        QVERIFY(html.contains(QStringLiteral("[^stress]")));    // (the inline code span)
+        QVERIFY(!html.contains(QStringLiteral("[^loss]:")));
+    }
+
+    // GitHub's notes: the quote headed by the note's name in its colour, not "[!WARNING]".
+    void testMarkdownPreviewHeadsGithubNotes()
+    {
+        if (!md2htmlAvailable())
+            QSKIP("md2html not found in PATH");
+        const QString light = renderMarkdownPreview(
+            QStringLiteral("> [!WARNING]\n> Hot surface.\n\n> [!NOTE]\n>\n> A note.\n"), true, QString());
+        QVERIFY2(light.contains(QStringLiteral("<span style=\"color:#9a6700\">Warning</span>")), qPrintable(light));
+        QVERIFY(light.contains(QStringLiteral("<span style=\"color:#0969da\">Note</span>")));
+        QVERIFY(light.contains(QStringLiteral("Hot surface.")) && light.contains(QStringLiteral("A note.")));
+        QVERIFY(!light.contains(QStringLiteral("[!")));
+        const QString dark = renderMarkdownPreview(QStringLiteral("> [!TIP]\n> Use a jig.\n"), false, QString());
+        QVERIFY(dark.contains(QStringLiteral("<span style=\"color:#3fb950\">Tip</span>")));
     }
 };
 
