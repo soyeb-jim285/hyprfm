@@ -75,7 +75,8 @@ HyprFM is a Qt6/QML file manager designed to feel native on Hyprland: lightweigh
 - **Detailed view** with sortable columns, image/video thumbnails, and folder item counts
 - **Miller columns** (`Ctrl+2`): parent · current · live preview, the macOS Finder favorite
 - **Image and video thumbnails** in detailed and Miller views
-- **Quick preview** (`Space`): full-screen overlay for images, video (poster frame), PDFs, text and rendered Markdown, with metadata sidebar
+- **Quick preview** (`Space`): full-screen overlay for images, video (poster frame), PDFs, text, Markdown and HTML, with a metadata sidebar
+- **Source view** switches between the rendered preview and literal source for Markdown, HTML, SVG, CSV, TSV and JSON in both preview panes.
 - **Split pane** (`F3`): work in two directories side by side
 - **Built-in terminal** (`F4`): a shell under the file view, on Ghostty's terminal core (libghostty-vt), with mouse selection, `Ctrl+Shift+C`/`Ctrl+Shift+V`, and mouse support for programs like htop and vim
 
@@ -272,7 +273,7 @@ The Flatpak and Nix recipes build the built-in terminal (they bring their own Zi
 | **Built-in terminal (build)** | `zig` 0.17 and network access during the build: CMake downloads a pinned Ghostty commit and Zig fetches its dependencies. Without `zig` on `PATH` the terminal is left out; `-DHYPRFM_TERMINAL=OFF` leaves it out on purpose. |
 | **Required (runtime)** | `qt6-base`, `qt6-declarative`, `qt6-svg`, `qt6-wayland`, `glib2`, `xdg-utils` |
 | **Archives** | `tar`, `gzip`, `bzip2`, `xz`, `zstd`, `zip`, `unzip`, `p7zip` (`7z`), `libarchive` (`bsdtar`). Compress and extract call these by name, so a missing one only breaks that format. |
-| **Optional** | `kwindowsystem` / `KF6WindowSystem` (native KDE blur), `wl-clipboard` (clipboard on Wayland), `fd` (fast search), `bat` (syntax highlighting), `md4c` (rendered Markdown previews via `md2html`; see the note below), `git` (git status overlays), `gvfs` (SFTP/SMB/MTP; not needed for the trash), `gvfs-smb` (SMB), `gvfs-mtp` (Android/MTP phones), `ffmpeg` (video thumbnails), `exiftool` (metadata sidebar), `udisks2` (device mounting), `poppler` / `poppler-utils` (PDF previews via `pdftoppm`) |
+| **Optional** | `kwindowsystem` / `KF6WindowSystem` (native KDE blur), `qt6-webengine` (HTML previews), `wl-clipboard` (clipboard on Wayland), `fd` (fast search), `bat` (syntax highlighting), `md4c` (rendered Markdown previews via `md2html`; see the note below), `git` (git status overlays), `gvfs` (SFTP/SMB/MTP; not needed for the trash), `gvfs-smb` (SMB), `gvfs-mtp` (Android/MTP phones), `ffmpeg` (video thumbnails), `exiftool` (metadata sidebar), `udisks2` (device mounting), `poppler` / `poppler-utils` (PDF previews via `pdftoppm`) |
 
 A note on Markdown previews: `md2html` ships in the `md4c` package on Arch
 and Alpine, and in `pkgs.md4c` on Nix. Debian and Ubuntu package md4c's

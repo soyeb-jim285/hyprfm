@@ -424,6 +424,75 @@ private slots:
 #endif
     }
 
+    void testHtmlPreviewAndLiteralSource()
+    {
+        QTemporaryDir dir;
+        QFile file(dir.filePath("notes.xhtml"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        const QByteArray html = "<html><head><link rel=stylesheet href=https://blocked.invalid/a.css>"
+                                "<style>@import 'https://blocked.invalid/b.css';</style></head>"
+                                "<body><h1>Heading</h1><script>hidden()</script>"
+                                "<p style='background-image:url(https://blocked.invalid/p.png)'>Text</p>"
+                                "<img src=&#104;ttps://blocked.invalid/c.png>"
+                                "<img src='local.png' src='https://blocked.invalid/d.png'>"
+                                "<table><tr><td>Cell</td></tr></table></body></html>";
+        QCOMPARE(file.write(html), html.size());
+        file.close();
+
+        PreviewService service;
+        QVERIFY(service.hasSourceView(file.fileName()));
+        const auto rendered = service.loadTextPreview(file.fileName());
+        QVERIFY(rendered.value("htmlDocument").toBool());
+        const auto rich = rendered.value("html").toString();
+        QVERIFY(rich.contains("<h1>Heading</h1>"));
+        QVERIFY(rich.contains("local.png"));
+        QVERIFY(rich.contains("border=\"1\""));
+        QVERIFY(!rich.contains("blocked.invalid"));
+        QVERIFY(!rich.contains("hidden()"));
+
+        const auto source = service.loadTextPreview(file.fileName(), 4096, 40, false, true);
+        QCOMPARE(source.value("content").toString(), QString::fromUtf8(html));
+        QVERIFY(!source.value("htmlDocument").toBool());
+    }
+
+    void testLiteralSourceHighlighting_data()
+    {
+        QTest::addColumn<QString>("extension");
+        QTest::addColumn<QByteArray>("source");
+        QTest::newRow("markdown") << QString("md") << QByteArray("# Heading\n\n`code`\n");
+        QTest::newRow("html") << QString("html") << QByteArray("<h1>Heading</h1>");
+        QTest::newRow("xht") << QString("XHT") << QByteArray("<h1>Heading</h1>");
+        QTest::newRow("svg") << QString("svg") << QByteArray("<svg width=\"30\"></svg>\n");
+        QTest::newRow("json") << QString("json") << QByteArray("{ \"value\": 42 }\n");
+        QTest::newRow("csv") << QString("csv") << QByteArray("Name,Value\n\"a,b\",42\n");
+        QTest::newRow("tsv") << QString("tsv") << QByteArray("Name\tValue\n\"a,b\"\t42\n");
+    }
+
+    void testLiteralSourceHighlighting()
+    {
+        if (!batAvailable())
+            QSKIP("bat not installed");
+        QFETCH(QString, extension);
+        QFETCH(QByteArray, source);
+        QTemporaryDir dir;
+        QFile file(dir.filePath("example." + extension));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(source), source.size());
+        file.close();
+
+        PreviewService service;
+        for (const bool lightTheme : {false, true}) {
+            const auto preview = service.loadTextPreview(file.fileName(), 4096, 40, lightTheme, true);
+            const QString highlighted = preview.value("html").toString();
+            QVERIFY(preview.value("usesBat").toBool());
+            QVERIFY(highlighted.contains("<span style=\"color:"));
+            QCOMPARE(preview.value("content").toString(), QString::fromUtf8(source));
+            QTextDocument document;
+            document.setHtml(highlighted);
+            QCOMPARE(document.toPlainText(), QString::fromUtf8(source));
+        }
+    }
+
     void testMarkdownTablesGetBorders()
     {
         if (!md2htmlAvailable())
@@ -747,6 +816,13 @@ private slots:
         QVERIFY(!mdHtml.contains(QStringLiteral("https://example.com/pixel.png")));
         QVERIFY(!mdHtml.contains(QStringLiteral("onerror")));
         QVERIFY(!mdHtml.contains(outside));
+
+        // Direct HTML preview also strips unspaced attributes and external images.
+        const QString rawHtml = renderHtmlPreview(
+            QStringLiteral("<p><img alt=\"a\"src=\"https://example.com/pixel.png\" onerror=\"alert(1)\"></p>"),
+            false, subDir + QStringLiteral("/doc.html"));
+        QVERIFY(!rawHtml.contains(QStringLiteral("https://example.com/pixel.png")));
+        QVERIFY(!rawHtml.contains(QStringLiteral("onerror")));
 
         // Forged data URL with fake marker token must not be trusted by prepareMarkdownGraphics.
         PreviewService service;

@@ -509,8 +509,10 @@ public:
     {
     }
 
-    QString toHtml(const QString &markdown)
+    QString toHtml(const QString &markdown, bool alreadyHtml = false)
     {
+        if (alreadyHtml)
+            return render(markdown);
         QString text = markdown;
         const QString header = takeFrontMatter(&text);
         // (an opening rule that is no YAML header stays a rule: Qt's own reader would take
@@ -1020,6 +1022,16 @@ QString offlineHtml(const QString &html, const QString &docPath)
     return clean;
 }
 
+QString stripRawHtmlBlocks(const QString &html)
+{
+    static const auto *rawBlocks = new QRegularExpression(
+        QStringLiteral(R"re(<(script|iframe|object|audio|video|noscript)\b[^>]*>.*?(?:</\1\s*>|$))re"),
+        QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
+    QString out = html;
+    out.remove(*rawBlocks);
+    return out;
+}
+
 QString normalizePreviewHtml(QString html, const QString &path)
 {
     html.replace(QStringLiteral("<table>"),
@@ -1042,5 +1054,11 @@ QString normalizePreviewHtml(QString html, const QString &path)
 QString renderMarkdownPreview(const QString &markdown, bool lightTheme, const QString &path)
 {
     return normalizePreviewHtml(MarkdownGraphics(lightTheme).toHtml(markdown), path);
+}
+
+QString renderHtmlPreview(const QString &html, bool lightTheme, const QString &path)
+{
+    const QString safeInput = stripRawHtmlBlocks(html);
+    return normalizePreviewHtml(MarkdownGraphics(lightTheme).toHtml(safeInput, true), path);
 }
 

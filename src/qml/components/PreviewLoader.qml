@@ -16,8 +16,9 @@ QtObject {
     // Identifies this panel to PreviewService. Staleness is tracked per
     // requester, so the two panels never cancel one another.
     property string requester: ""
+    property bool active: true
     property bool lightTheme: Theme.base.r * 0.2126 + Theme.base.g * 0.7152 + Theme.base.b * 0.0722 > 0.5
-    onLightThemeChanged: if (path !== "" && kind === "text") reload()
+    onLightThemeChanged: if (active && path !== "" && (kind === "text" || kind === "source")) reload()
 
     // Bound by the owner. Deliberately read at debounce-fire time rather
     // than inside reload(): both derive from the owner's fileProps, which is
@@ -27,8 +28,18 @@ QtObject {
     // actually selected -- otherwise a folder gets previewed as text and a
     // zip as a folder.
     property string path: ""
+    property string sourcePath: ""
+    readonly property bool showingSource: path !== "" && path === sourcePath
 
-    // "text" | "pdf" | "archive" | "directory" | "" (metadata only)
+    onPathChanged: sourcePath = ""
+
+    function toggleSource() {
+        sourcePath = showingSource ? "" : path
+        previewService.cancelPreview(requester)
+        reload()
+    }
+
+    // "text" | "source" | "pdf" | "archive" | "directory" | "" (metadata only)
     property string kind: ""
 
     // Only meaningful for encrypted archives. Set by the owner alongside

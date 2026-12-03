@@ -33,6 +33,13 @@ set(HYPRFM_SOURCES
 )
 
 qt_add_executable(hyprfm ${HYPRFM_SOURCES})
+if(TARGET Qt6::WebEngineQuick)
+    target_link_libraries(hyprfm PRIVATE Qt6::WebEngineQuick Qt6::WebEngineCore)
+    target_compile_definitions(hyprfm PRIVATE HYPRFM_WEBENGINE)
+    qt_add_resources(hyprfm "html_preview"
+        PREFIX "/"
+        FILES qml/components/HtmlPreview.qml)
+endif()
 
 if(HYPRFM_TERMINAL)
     target_sources(hyprfm PRIVATE terminal/terminalview.cpp terminal/terminalview.h)
@@ -122,6 +129,7 @@ list(APPEND hyprfm_qml_module_args
         qml/components/QuillThemeBinding.qml
         qml/components/RemoteConnectDialog.qml
         qml/components/MarkdownGraphics.qml
+        qml/components/HtmlPreviewLoader.qml
         qml/components/PreviewLoader.qml
         qml/components/QuickPreview.qml
         qml/components/CsvTable.qml

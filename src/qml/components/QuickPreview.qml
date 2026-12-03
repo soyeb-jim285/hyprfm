@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import HyprFM
+import Quill as Q
 
 Item {
     id: root
@@ -110,10 +111,14 @@ Item {
             return true
         return ["ttf", "otf", "woff", "woff2"].indexOf(fileExtension) >= 0
     }
+    readonly property bool sourceAvailable: !isRemoteUri && !isDirectory && filePath !== ""
+        && (isSvg || (previewService && previewService.hasSourceView(fileName)))
+    readonly property bool showingSource: sourceAvailable && previewLoader.showingSource
     readonly property bool isText: {
+        if (showingSource) return true
         if (isRemoteUri || isDirectory || isPdf || isImage || isVideo || isAudio || isArchive || isFont)
             return false
-        if (_mime.startsWith("text/"))
+        if (_mime.startsWith("text/") || sourceAvailable)
             return true
         var textMimes = [
             "application/json", "application/xml", "application/x-yaml",
@@ -135,19 +140,17 @@ Item {
                        "patch", "cmake", "qml", "mk", "desktop"]
         return textExt.indexOf(fileExtension) >= 0
     }
-    // The service decides what it rendered: md2html failing falls back to
-    // bat, and highlighted source must keep the monospace no-wrap
-    // treatment rather than be laid out as a document on the strength of an
-    // extension alone.
-    readonly property bool isMarkdown: textPreview.markdown === true
+    // Only rendered documents use proportional text and wrap to the pane.
+    readonly property bool isRichDocument: textPreview.markdown === true
+        || textPreview.htmlDocument === true
     readonly property bool isTable: textPreview.table !== undefined
     // A document's own folder, for the relative image paths a README is
     // written against ("docs/screenshots/grid-view.png"). Without it Qt
     // resolves them against the qrc: path this component was loaded from and
     // draws a broken-image glyph for every one. Each segment is encoded, so a
     // folder with a space or a '#' in its name still resolves.
-    readonly property url markdownBaseUrl: {
-        if (!root.isMarkdown || root.filePath === "" || root.isTrashUri)
+    readonly property url documentBaseUrl: {
+        if (!root.isRichDocument || root.filePath === "" || root.isTrashUri)
             return ""
         var dir = root.filePath.substring(0, root.filePath.lastIndexOf("/"))
         return "file://" + dir.split("/").map(encodeURIComponent).join("/") + "/"
@@ -159,12 +162,14 @@ Item {
         if (isDirectory) return "directory"
         if (isArchive) return "archive"
         if (isPdf) return "pdf"
+        if (showingSource) return "source"
         if (isText) return "text"
         return ""
     }
 
     PreviewLoader {
         id: previewLoader
+        active: root.active
         requester: "quick"
         path: root.isRemoteUri ? "" : root.filePath
         kind: root.previewKind
@@ -188,7 +193,7 @@ Item {
             return ""
         return "Page " + (pdfPageIndex + 1) + " of " + pdfPreview.pageCount
     }
-    readonly property bool hasVisualPreview: isImage || (isVideo && videoPreviewAvailable)
+    readonly property bool hasVisualPreview: !showingSource && (isImage || (isVideo && videoPreviewAvailable))
     readonly property string visualSource: {
         if (!hasVisualPreview || filePath === "")
             return ""
@@ -686,6 +691,13 @@ Item {
                     }
                 }
 
+                Q.Button {
+                    objectName: "previewSourceToggle"
+                    visible: root.sourceAvailable
+                    text: root.showingSource ? "Preview" : "Source"
+                    onClicked: previewLoader.toggleSource()
+                }
+
                 Rectangle {
                     width: 34
                     height: 34
@@ -854,24 +866,50 @@ Item {
                             }
                         }
 
+                        HtmlPreviewLoader {
+                            id: htmlPreview
+                            anchors.fill: parent
+                            html: root.active && !root.showingSource && root.textPreview.htmlDocument
+                                ? root.textPreview.content : ""
+                            baseUrl: root.documentBaseUrl
+                            zoom: 1
+                            onNavigationKeyPressed: event => {
+                                if (event.key === Qt.Key_Escape || event.key === Qt.Key_Space) {
+                                    event.accepted = true
+                                    root.closePreview()
+                                } else if (event.key === Qt.Key_Left) {
+                                    event.accepted = true
+                                    root.cycleFile(-1)
+                                } else if (event.key === Qt.Key_Right) {
+                                    event.accepted = true
+                                    root.cycleFile(1)
+                                } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                                    event.accepted = true
+                                    root.openRequested(root.filePath, root.isDirectory)
+                                    root.closePreview()
+                                }
+                            }
+                        }
+
                         Flickable {
                             id: textPreviewFlick
                             anchors.fill: parent
-                            visible: root.isText && !root.isTable && !root.hasVisualPreview && !root.isPdf
+                            visible: root.isText && !root.isTable && !root.hasVisualPreview && !root.isPdf && !htmlPreview.ready
                             clip: true
                             interactive: true
                             boundsMovement: Flickable.StopAtBounds
                             boundsBehavior: Flickable.StopAtBounds
-                            contentWidth: root.isMarkdown ? Math.max(width, markdownGraphics.rightEdge)
+                            contentWidth: root.isRichDocument ? Math.max(width, markdownGraphics.rightEdge)
                                 : Math.max(width, textArea.implicitWidth)
                             contentHeight: Math.max(height, textArea.implicitHeight)
 
                             TextEdit {
                                 id: textArea
+                                objectName: "quickPreviewText"
                                 readOnly: true
                                 selectByMouse: true
-                                width: root.isMarkdown ? textPreviewFlick.width : Math.max(implicitWidth, textPreviewFlick.width)
-                                baseUrl: root.markdownBaseUrl
+                                width: root.isRichDocument ? textPreviewFlick.width : Math.max(implicitWidth, textPreviewFlick.width)
+                                baseUrl: root.documentBaseUrl
                                 height: Math.max(implicitHeight, textPreviewFlick.height)
                                 textFormat: textPreview.usesBat && textPreview.html !== ""
                                     ? TextEdit.RichText
@@ -880,20 +918,20 @@ Item {
                                     ? textPreview.error
                                     : (textPreview.isBinary
                                         ? "This file looks binary and cannot be previewed as text."
-                                        : (textPreview.usesBat && textPreview.html !== ""
-                                            ? (root.isMarkdown
+                                        : (textPreview.usesBat && textPreview.html !== "" && !htmlPreview.ready
+                                            ? (root.isRichDocument
                                                 ? markdownGraphics.preparedHtml
                                                 : textPreview.html)
                                             : textPreview.content))
                                 color: Theme.text
-                                wrapMode: root.isMarkdown ? TextEdit.WrapAtWordBoundaryOrAnywhere : TextEdit.NoWrap
-                                font.family: root.isMarkdown ? Qt.application.font.family : "monospace"
-                                font.pointSize: Theme.fontSmall * (root.isMarkdown ? markdownGraphics.zoom : 1)
+                                wrapMode: root.isRichDocument ? TextEdit.WrapAtWordBoundaryOrAnywhere : TextEdit.NoWrap
+                                font.family: root.isRichDocument ? Qt.application.font.family : "monospace"
+                                font.pointSize: Theme.fontSmall * (root.isRichDocument ? markdownGraphics.zoom : 1)
 
                                 MarkdownGraphics {
                                     id: markdownGraphics
                                     editor: textArea
-                                    html: root.isMarkdown ? root.textPreview.html : ""
+                                    html: root.isRichDocument && !htmlPreview.ready ? root.textPreview.html : ""
                                     availableWidth: textPreviewFlick.width - 24
                                 }
 
@@ -941,7 +979,7 @@ Item {
                             anchors.right: parent.right
                             anchors.bottom: parent.bottom
                             anchors.bottomMargin: 8
-                            visible: root.isText && !root.isTable && textPreview.error === "" && !textPreview.isBinary && !textPreview.usesBat && !root.textHighlightAvailable
+                            visible: textPreviewFlick.visible && !root.showingSource && textPreview.error === "" && !textPreview.isBinary && !textPreview.usesBat && !root.textHighlightAvailable
                             text: runtimeFeatures.installHint("textHighlight")
                             color: Theme.subtext
                             font.pointSize: Theme.fontSmall
