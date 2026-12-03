@@ -4288,6 +4288,43 @@ private slots:
         QTest::qWait(50);
         QCOMPARE(app.bookmarks->rowCount(), 1);
     }
+
+    void testExtensionTrashMenuConfirmsTheClickedFolder()
+    {
+        App app;
+        const QString clicked = app.home.filePath("first.png");
+        const QString sibling = app.home.filePath("SECOND.PNG");
+        const QString other = app.home.filePath("keep.txt");
+        for (const QString &path : {clicked, sibling, other}) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        QVERIFY(app.load());
+        app.tabModel->activeTab()->navigateTo(app.home.path());
+        auto *base = app.engine.rootContext()->contextProperty("fsModel").value<QObject *>();
+        QTRY_COMPARE(base->property("rootPath").toString(), app.home.path());
+        QTRY_VERIFY(!base->property("isLoading").toBool());
+        QVERIFY(QMetaObject::invokeMethod(app.window, "showContextMenuForPane", Q_ARG(QVariant, QString("primary")),
+                                         Q_ARG(QVariant, clicked), Q_ARG(QVariant, false),
+                                         Q_ARG(QVariant, QVariant::fromValue(QPointF(200, 200)))));
+        auto *menu = app.item("contextMenu");
+        QVERIFY(menu);
+        QVERIFY(menuActions(menu).contains("trash_extension"));
+        QVERIFY(QMetaObject::invokeMethod(menu, "executeAction", Q_ARG(QVariant, QString("trash_extension")),
+                                         Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QVariant())));
+
+        QTRY_VERIFY(app.item("extensionTrashDialog"));
+        auto *dialog = app.item("extensionTrashDialog");
+        QTRY_VERIFY(dialog->isVisible());
+        auto paths = app.window->property("extensionTrashPlan").toMap().value("paths").toStringList();
+        paths.sort();
+        QCOMPARE(paths, (QStringList{sibling, clicked}));
+        QVERIFY(QMetaObject::invokeMethod(dialog, "reject"));
+        QTRY_VERIFY(!dialog->isVisible());
+        QVERIFY(QFile::exists(clicked));
+        QVERIFY(QFile::exists(sibling));
+        QVERIFY(QFile::exists(other));
+    }
 };
 
 QTEST_MAIN(TestMainWindow)
