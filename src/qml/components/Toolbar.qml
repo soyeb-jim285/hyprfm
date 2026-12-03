@@ -9,11 +9,14 @@ Rectangle {
 
     property bool filePickerMode: false
     property var activeTab: null
+    property bool delegateTabClose: false
     property string navigationPath: ""
     property bool canGoBack: false
     property bool canGoForward: false
     property bool splitViewEnabled: false
     property bool isSplitHorizontal: false
+    property bool scratchpadAvailable: false
+    property bool scratchpadOpen: false
     property bool isRecentsView: false
     property bool isTrashView: false
     property bool isRemoteView: false
@@ -68,9 +71,11 @@ Rectangle {
     signal sidebarToggleRequested()
     signal backRequested()
     signal forwardRequested()
+    signal closeTabRequested(int index)
     signal upRequested()
     signal navigateRequested(string targetPath)
     signal splitRequested(string orientation)
+    signal scratchpadRequested()
     signal viewModeRequested(string mode)
     signal typeFilterChanged(string filter)
     signal dateFilterChanged(string filter)
@@ -396,6 +401,38 @@ Rectangle {
                                 }
                             }
                         }
+                    }
+                }
+
+                HoverRect {
+                    objectName: "scratchpadButton"
+                    width: Theme.controlSize
+                    height: Theme.controlSize
+                    visible: !root.filePickerMode
+                    enabled: root.scratchpadAvailable
+                    opacity: enabled ? 1.0 : 0.45
+                    color: root.scratchpadOpen
+                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, hovered ? 0.34 : 0.26)
+                        : (hovered ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.1) : "transparent")
+                    activeFocusOnTab: enabled
+                    border.width: activeFocus ? 1 : 0
+                    border.color: Theme.accent
+                    Accessible.role: Accessible.Button
+                    Accessible.checkable: true
+                    Accessible.checked: root.scratchpadOpen
+                    tooltip: root.scratchpadOpen ? qsTr("Close scratchpad") : qsTr("Scratchpad")
+                    onClicked: root.scratchpadRequested()
+                    Keys.onShortcutOverride: event => {
+                        if (event.key === Qt.Key_Space)
+                            event.accepted = true
+                    }
+                    Keys.onReturnPressed: root.scratchpadRequested()
+                    Keys.onSpacePressed: root.scratchpadRequested()
+
+                    IconFileText {
+                        anchors.centerIn: parent
+                        size: 18
+                        color: root.scratchpadOpen ? Theme.accent : Theme.text
                     }
                 }
 
@@ -746,7 +783,10 @@ Rectangle {
                                             // Live index: closing another tab meanwhile shifts
                                             // ours, a frozen index would remove the wrong tab
                                             // (or none) and leave an invisible zero-width ghost.
-                                            tabModel.closeTab(tabDelegate.index)
+                                            if (root.delegateTabClose)
+                                                root.closeTabRequested(tabDelegate.index)
+                                            else
+                                                tabModel.closeTab(tabDelegate.index)
                                         }
                                     }
                                 }

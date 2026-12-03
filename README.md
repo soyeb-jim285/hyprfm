@@ -77,6 +77,7 @@ HyprFM is a Qt6/QML file manager designed to feel native on Hyprland: lightweigh
 - **Image and video thumbnails** in detailed and Miller views
 - **Quick preview** (`Space`): full-screen overlay for images, video (poster frame), PDFs, text and rendered Markdown, with metadata sidebar
 - **Split pane** (`F3`): work in two directories side by side
+- **Scratchpad**: the toolbar icon beside the split controls opens a note in the Columns preview, or beside the file list in Grid and Detailed views; Quick Preview has one too. Edit the suggested filename and press **Save** or `Ctrl+S` to create a text file in the folder you opened it from. Closing the editor keeps your draft, and closes any split opened for it
 - **Built-in terminal** (`F4`): a shell under the file view, on Ghostty's terminal core (libghostty-vt), with mouse selection, `Ctrl+Shift+C`/`Ctrl+Shift+V`, and mouse support for programs like htop and vim
 
 <div align="center">

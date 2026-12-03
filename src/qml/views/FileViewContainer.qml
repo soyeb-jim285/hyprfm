@@ -8,6 +8,7 @@ Item {
     property string viewMode: "grid"
     property var fileModel: null
     property string currentPath: ""
+    property Item scratchpadOverlay: null
     // Why the folder could not be listed; shown instead of an empty view (#74).
     property string loadError: ""
     // How much wider this view will be once a running pane animation ends
@@ -150,6 +151,7 @@ Item {
         sourceComponent: Component {
             FileMillerView {
                 property bool zoomReady: false
+                scratchpadOpen: root.scratchpadOverlay === scratchpadHost
                 visible: root.viewMode === "miller"
                 fileModel: visible ? root.fileModel : null
                 currentPath: root.currentPath

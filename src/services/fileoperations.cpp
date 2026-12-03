@@ -29,7 +29,15 @@
 #include <QUuid>
 #include <QUrl>
 #include <algorithm>
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#include <fcntl.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <linux/fs.h>
+#include <sys/syscall.h>
+#endif
 
 #undef signals
 #include <gio/gio.h>
@@ -690,6 +698,107 @@ bool createEmptyFileSync(const QString &path, QString *error = nullptr)
     }
     g_object_unref(file);
     return true;
+}
+
+QString saveNewTextFile(const QString &path, const QByteArray &contents)
+{
+    const QString temporaryPath = joinLocation(parentLocation(path),
+        QStringLiteral(".hyprfm-scratchpad-") + QUuid::createUuid().toString(QUuid::WithoutBraces));
+
+    if (!isUriPath(path)) {
+        const QByteArray tmpBytes = QFile::encodeName(temporaryPath);
+        const QByteArray dstBytes = QFile::encodeName(path);
+        const int fd = ::open(tmpBytes.constData(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+        if (fd < 0)
+            return QString::fromLocal8Bit(std::strerror(errno));
+
+        const char *ptr = contents.constData();
+        qsizetype remaining = contents.size();
+        bool writeOk = true;
+        while (remaining > 0) {
+            const ssize_t n = ::write(fd, ptr, static_cast<size_t>(remaining));
+            if (n < 0) {
+                if (errno == EINTR)
+                    continue;
+                writeOk = false;
+                break;
+            }
+            ptr += n;
+            remaining -= n;
+        }
+        const int writeErr = writeOk ? 0 : errno;
+        if (writeOk)
+            ::fsync(fd);
+        if (::close(fd) != 0 && writeOk)
+            writeOk = false;
+
+        if (!writeOk) {
+            ::unlink(tmpBytes.constData());
+            return writeErr ? QString::fromLocal8Bit(std::strerror(writeErr))
+                            : QObject::tr("Could not save the scratchpad");
+        }
+
+        int rc = -1;
+        int moveErr = 0;
+#ifdef __linux__
+#ifndef RENAME_NOREPLACE
+#define RENAME_NOREPLACE (1 << 0)
+#endif
+        rc = static_cast<int>(::syscall(SYS_renameat2, AT_FDCWD, tmpBytes.constData(),
+                                        AT_FDCWD, dstBytes.constData(), RENAME_NOREPLACE));
+        if (rc != 0)
+            moveErr = errno;
+        if (rc != 0 && (moveErr == ENOSYS || moveErr == EINVAL || moveErr == EOPNOTSUPP)) {
+#endif
+            if (::link(tmpBytes.constData(), dstBytes.constData()) == 0) {
+                ::unlink(tmpBytes.constData());
+                return {};
+            }
+            moveErr = errno;
+            rc = -1;
+#ifdef __linux__
+        }
+#endif
+        if (rc == 0)
+            return {};
+
+        ::unlink(tmpBytes.constData());
+        if (moveErr == EEXIST)
+            return QObject::tr("“%1” already exists. Choose another name.").arg(locationFileName(path));
+        return moveErr ? QString::fromLocal8Bit(std::strerror(moveErr))
+                       : QObject::tr("Could not save the scratchpad");
+    }
+
+    // Publish the finished note with a sibling move for remote GVfs URIs.
+    GFile *temporary = gFileForLocation(temporaryPath);
+    GError *error = nullptr;
+    GFileOutputStream *stream = g_file_create(temporary, G_FILE_CREATE_NONE, nullptr, &error);
+    if (stream) {
+        GOutputStream *output = G_OUTPUT_STREAM(stream);
+        const bool written = g_output_stream_write_all(output, contents.constData(), contents.size(),
+                                                        nullptr, nullptr, &error);
+        const bool closed = g_output_stream_close(output, nullptr, written ? &error : nullptr);
+        g_object_unref(stream);
+
+        bool saved = false;
+        if (written && closed) {
+            GFile *target = gFileForLocation(path);
+            saved = g_file_move(temporary, target, G_FILE_COPY_NO_FALLBACK_FOR_MOVE,
+                                nullptr, nullptr, nullptr, &error);
+            g_object_unref(target);
+        }
+        if (saved) {
+            g_object_unref(temporary);
+            return {};
+        }
+        g_file_delete(temporary, nullptr, nullptr);
+    }
+    g_object_unref(temporary);
+    const QString message = g_error_matches(error, G_IO_ERROR, G_IO_ERROR_EXISTS)
+        ? QObject::tr("“%1” already exists. Choose another name.").arg(locationFileName(path))
+        : error ? QString::fromUtf8(error->message) : QObject::tr("Could not save the scratchpad");
+    g_clear_error(&error);
+    return message;
 }
 
 bool pathExistsSync(const QString &path)
@@ -1769,6 +1878,29 @@ void FileOperations::createFile(const QString &parentPath, const QString &name)
         return;
     }
     emit operationFinished(false, error);
+}
+
+int FileOperations::saveScratchpad(const QString &parentPath, const QString &name, const QString &text)
+{
+    const QString directory = normalizeLocation(parentPath);
+    QString error = entryNameError(name);
+    const bool isComputer = directory.startsWith(QLatin1String("computer://"));
+    if (error.isEmpty() && (directory.isEmpty() || isTrashPath(directory) || isComputer
+                            || (!QDir::isAbsolutePath(directory) && !isRemoteUriPath(directory)))) {
+        error = tr("Choose a folder in which to save the scratchpad");
+    }
+    const QString path = error.isEmpty() ? joinLocation(directory, name) : QString();
+    const int opId = startSimpleOperation(tr("Saving scratchpad"), path.isEmpty() ? QStringList{} : QStringList{path},
+        [path, error, text](ProgressReporter) {
+            return error.isEmpty() ? saveNewTextFile(path, text.toUtf8()) : error;
+        });
+    m_scratchpadOperations.insert(opId);
+    return opId;
+}
+
+bool FileOperations::isScratchpadOperation(int operationId) const
+{
+    return m_scratchpadOperations.contains(operationId);
 }
 
 void FileOperations::openFile(const QString &path)
