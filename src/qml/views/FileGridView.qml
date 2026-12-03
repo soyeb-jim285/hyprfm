@@ -17,8 +17,6 @@ GridView {
     onCurrentPathChanged: {
         clearSelection()
         pendingFocusPath = ""
-        typeAheadBuffer = ""
-        typeAheadTimer.stop()
         // Reset any sticky state from the outgoing directory (rubberband,
         // in-progress drag) so wheel scrolling works immediately in the
         // new one instead of waiting for the user to click.
@@ -27,19 +25,20 @@ GridView {
     }
 
     signal fileActivated(string filePath, bool isDirectory)
+    signal filterKeyPressed(var event)
     signal contextMenuRequested(string filePath, bool isDirectory, point position)
     signal interactionStarted()
     signal transferRequested(var paths, string destinationPath, bool moveOperation)
 
     // Only the search proxy has a searchQuery; every other model reads as
     // undefined and the labels stay plain text.
+    property bool literalHighlight: false
     readonly property string highlightQuery:
         model && model.searchQuery !== undefined ? model.searchQuery : ""
 
     property string pendingFocusPath: ""
     property bool pendingFocusReveal: true
     property bool focusScheduled: false
-    property string typeAheadBuffer: ""
 
     clip: true
     reuseItems: true
@@ -195,6 +194,8 @@ GridView {
     Keys.onUpPressed: (event) => moveSelection(-effectiveColumnCount, event.modifiers & Qt.ShiftModifier)
     Keys.onDownPressed: (event) => moveSelection(effectiveColumnCount, event.modifiers & Qt.ShiftModifier)
     Keys.onPressed: (event) => {
+        root.filterKeyPressed(event)
+        if (event.accepted) return
         if (event.key === Qt.Key_Home) {
             moveSelectionTo(0, event.modifiers & Qt.ShiftModifier)
             event.accepted = true
@@ -211,23 +212,11 @@ GridView {
             return
         }
         if (event.key === Qt.Key_Escape) {
-            if (typeAheadBuffer.length > 0) {
-                typeAheadBuffer = ""
-                typeAheadTimer.stop()
-            } else if (selectedIndices.length > 0) {
+            if (selectedIndices.length > 0)
                 clearSelection()
-            }
             event.accepted = true
             return
         }
-        handleTypeAhead(event)
-    }
-
-    Timer {
-        id: typeAheadTimer
-        interval: 1000
-        repeat: false
-        onTriggered: root.typeAheadBuffer = ""
     }
 
     ScrollBar.vertical: ScrollBar {
@@ -306,16 +295,6 @@ GridView {
         return model.data(model.index(row, 0), 258 /* FilePathRole */) || ""
     }
 
-    function fileNameForRow(row) {
-        if (!model || row < 0)
-            return ""
-
-        if (model.fileName)
-            return model.fileName(row)
-
-        return model.data(model.index(row, 0), 257 /* FileNameRole */) || ""
-    }
-
     function isDirForRow(row) {
         if (!model || row < 0)
             return false
@@ -336,71 +315,6 @@ GridView {
         }
 
         return -1
-    }
-
-    function isPrintableTypeAheadText(text) {
-        return typeof text === "string" && text.length === 1 && /[^\x00-\x1f\x7f]/.test(text)
-    }
-
-    function findTypeAheadMatch(query, keepCurrentMatch) {
-        if (!query || count <= 0)
-            return -1
-
-        var needle = query.toLocaleLowerCase()
-        var current = cursorIndex >= 0 ? cursorIndex : (selectedIndices.length > 0 ? selectedIndices[selectedIndices.length - 1] : -1)
-        if (keepCurrentMatch && current >= 0 && fileNameForRow(current).toLocaleLowerCase().startsWith(needle))
-            return current
-
-        for (var step = 1; step <= count; ++step) {
-            var idx = current >= 0 ? (current + step) % count : step - 1
-            if (fileNameForRow(idx).toLocaleLowerCase().startsWith(needle))
-                return idx
-        }
-
-        return -1
-    }
-
-    function handleTypeAhead(event) {
-        if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
-            return
-
-        if (event.key === Qt.Key_Backspace) {
-            if (typeAheadBuffer.length === 0)
-                return
-
-            typeAheadBuffer = typeAheadBuffer.slice(0, -1)
-            if (typeAheadBuffer.length > 0) {
-                typeAheadTimer.restart()
-                var backspaceMatch = findTypeAheadMatch(typeAheadBuffer, true)
-                if (backspaceMatch >= 0) {
-                    selectIndex(backspaceMatch, false, false)
-                    positionViewAtIndex(backspaceMatch, GridView.Contain)
-                }
-            } else {
-                typeAheadTimer.stop()
-            }
-            event.accepted = true
-            return
-        }
-
-        if (!isPrintableTypeAheadText(event.text))
-            return
-
-        var nextBuffer = typeAheadBuffer + event.text
-        var keepCurrentMatch = typeAheadBuffer.length > 0 && nextBuffer.startsWith(typeAheadBuffer)
-        var match = findTypeAheadMatch(nextBuffer, keepCurrentMatch)
-        if (match < 0) {
-            nextBuffer = event.text
-            match = findTypeAheadMatch(nextBuffer, false)
-        }
-
-        typeAheadBuffer = nextBuffer
-        typeAheadTimer.restart()
-        if (match >= 0) {
-            selectIndex(match, false, false)
-            positionViewAtIndex(match, GridView.Contain)
-        }
-        event.accepted = true
     }
 
     // single_click_opens_folders: a plain left click opens a folder. A habitual
@@ -787,7 +701,7 @@ GridView {
             anchors.top: (iconImg.visible ? iconImg : thumbImg).bottom
             anchors.topMargin: 0
             textFormat: root.highlightQuery ? Text.StyledText : Text.PlainText
-            text: root.highlightQuery ? Theme.highlightMatch(displayName, root.highlightQuery) : displayName
+            text: root.highlightQuery ? Theme.highlightMatch(displayName, root.highlightQuery, root.literalHighlight) : displayName
             readonly property string displayName: {
                 var name = delegateItem.fileName
                 // If it fits in 2 lines, show as-is

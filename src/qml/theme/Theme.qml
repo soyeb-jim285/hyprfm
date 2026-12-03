@@ -139,11 +139,11 @@ QtObject {
     // callers must switch to StyledText only when a query is set.
     // ponytail: glob queries (* ? [ ^ $) get no highlight; matching them
     // against the name needs the proxy's regex, which QML can't reach.
-    function highlightMatch(name, query) {
+    function highlightMatch(name, query, literal) {
         var esc = function(s) {
             return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
         }
-        if (!query || /[*?\[]/.test(query) || query[0] === "^" || query[query.length - 1] === "$")
+        if (!query || (!literal && (/[*?\[]/.test(query) || query[0] === "^" || query[query.length - 1] === "$")))
             return esc(name)
         var lower = name.toLowerCase()
         var q = query.toLowerCase()

@@ -7,6 +7,12 @@ Item {
     // "grid" | "detailed" | "miller"
     property string viewMode: "grid"
     property var fileModel: null
+    property var folderFilterModel: null
+    property bool folderFilterEnabled: true
+    property bool folderFilterOpen: false
+    readonly property bool folderFilterActive: folderFilterOpen && !!folderFilterModel && folderFilterModel.searchQuery !== ""
+    readonly property bool editingFolderFilter: folderFilterOpen && filterInput.activeFocus
+    readonly property var displayedModel: folderFilterActive ? folderFilterModel : fileModel
     property string currentPath: ""
     // Why the folder could not be listed; shown instead of an empty view (#74).
     property string loadError: ""
@@ -83,10 +89,134 @@ Item {
             view.focusPath(path, reveal)
     }
 
+    onCurrentPathChanged: closeFolderFilter()
+    onFileModelChanged: closeFolderFilter()
+    onFolderFilterEnabledChanged: if (!folderFilterEnabled) closeFolderFilter()
+
+    function handleFilterKey(event) {
+        if (!folderFilterEnabled || !folderFilterModel || !fileModel)
+            return
+        if (event.key === Qt.Key_Escape && folderFilterOpen) {
+            closeFolderFilter(true)
+            event.accepted = true
+            return
+        }
+        if ((event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
+                || !event.text || /[\x00-\x1f\x7f]/.test(event.text)
+                || (event.key === Qt.Key_Space && !folderFilterOpen))
+            return
+        if (!folderFilterOpen) {
+            folderFilterModel.switchSourceModel(fileModel)
+            folderFilterOpen = true
+        }
+        filterInput.forceActiveFocus()
+        filterInput.insert(filterInput.length, event.text)
+        filterInput.cursorPosition = filterInput.length
+        event.accepted = true
+    }
+
+    function updateFolderFilter(query) {
+        if (!folderFilterModel || folderFilterModel.searchQuery === query)
+            return
+        // The row indices refer to a different model at either end of the filter.
+        const view = activeView()
+        if (view && view.clearSelection && (query === "" || folderFilterModel.searchQuery === ""))
+            view.clearSelection()
+        folderFilterModel.searchQuery = query
+        selectionChanged()
+    }
+
+    function closeFolderFilter(refocus) {
+        if (!folderFilterOpen)
+            return
+        filterInput.clear()
+        folderFilterOpen = false
+        const view = refocus ? activeView() : null
+        if (view)
+            view.forceActiveFocus()
+    }
+
+    function focusFirstFilteredFile() {
+        if (displayedModel && displayedModel.rowCount() > 0) {
+            const firstPath = displayedModel.filePath
+                ? displayedModel.filePath(0)
+                : (displayedModel.data(displayedModel.index(0, 0), 258) || "")
+            focusPath(firstPath, true)
+        }
+    }
+
+    Rectangle {
+        id: folderFilterBar
+        anchors.top: parent.top
+        anchors.right: parent.right
+        width: Math.min(parent.width, 380)
+        height: visible ? Math.max(34, Math.ceil(Theme.fontNormal * 4 / 3) + 14) : 0
+        visible: root.folderFilterOpen
+        color: Theme.surface
+        radius: Theme.radiusSmall
+        border.color: filterInput.activeFocus ? Theme.accent : Theme.overlay
+
+        IconSearch {
+            id: filterIcon
+            anchors.left: parent.left
+            anchors.leftMargin: 10
+            anchors.verticalCenter: parent.verticalCenter
+            size: 16
+            color: Theme.accent
+        }
+        TextInput {
+            id: filterInput
+            objectName: "folderFilterInput"
+            Accessible.name: qsTr("Filter filenames")
+            anchors.left: filterIcon.right
+            anchors.right: clearFilter.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: 8
+            anchors.rightMargin: 3
+            verticalAlignment: TextInput.AlignVCenter
+            font.pointSize: Theme.fontNormal
+            color: Theme.text
+            selectionColor: Theme.accent
+            selectedTextColor: Theme.base
+            clip: true
+            onTextChanged: root.updateFolderFilter(text)
+            onActiveFocusChanged: if (activeFocus) root.interactionStarted()
+            Keys.onEscapePressed: root.closeFolderFilter(true)
+            Keys.onDownPressed: root.focusFirstFilteredFile()
+            Keys.onReturnPressed: root.focusFirstFilteredFile()
+            Keys.onEnterPressed: root.focusFirstFilteredFile()
+
+            Text {
+                anchors.fill: parent
+                visible: filterInput.text === ""
+                text: qsTr("Filter filenames…")
+                color: Theme.muted
+                font: filterInput.font
+                verticalAlignment: Text.AlignVCenter
+            }
+        }
+        HoverRect {
+            id: clearFilter
+            anchors.right: parent.right
+            anchors.rightMargin: 4
+            anchors.verticalCenter: parent.verticalCenter
+            width: 26
+            height: 26
+            tooltip: qsTr("Clear filter (Esc)")
+            onClicked: root.closeFolderFilter(true)
+            IconX {
+                anchors.centerIn: parent
+                size: 14
+                color: Theme.subtext
+            }
+        }
+    }
+
     Loader {
         id: gridLoader
         anchors.left: parent.left
-        anchors.top: parent.top
+        anchors.top: folderFilterBar.bottom
         anchors.bottom: parent.bottom
         width: Math.max(0, parent.width + root.settledWidthOffset)
         active: root.viewMode === "grid" || item !== null
@@ -94,10 +224,12 @@ Item {
             FileGridView {
                 property bool zoomReady: false
                 visible: root.viewMode === "grid"
-                model: visible ? root.fileModel : null
+                model: visible ? root.displayedModel : null
+                literalHighlight: root.folderFilterActive
                 currentPath: root.currentPath
 
                 onFileActivated: (fp, isDir) => root.fileActivated(fp, isDir)
+                onFilterKeyPressed: event => root.handleFilterKey(event)
                 onContextMenuRequested: (fp, isDir, pos) => root.contextMenuRequested(fp, isDir, pos)
                 onSelectedIndicesChanged: root.selectionChanged()
                 onInteractionStarted: root.interactionStarted()
@@ -117,15 +249,19 @@ Item {
     Loader {
         id: detailedLoader
         anchors.fill: parent
+        anchors.topMargin: folderFilterBar.height
         active: root.viewMode === "detailed" || item !== null
         sourceComponent: Component {
             FileDetailedView {
                 property bool zoomReady: false
                 visible: root.viewMode === "detailed"
-                viewModel: visible ? root.fileModel : null
+                viewModel: visible ? root.displayedModel : null
+                folderCountModel: visible ? root.fileModel : null
+                literalHighlight: root.folderFilterActive
                 currentPath: root.currentPath
 
                 onFileActivated: (fp, isDir) => root.fileActivated(fp, isDir)
+                onFilterKeyPressed: event => root.handleFilterKey(event)
                 onContextMenuRequested: (fp, isDir, pos) => root.contextMenuRequested(fp, isDir, pos)
                 onSortRequested: (col, asc) => root.sortRequested(col, asc)
                 onSelectedIndicesChanged: root.selectionChanged()
@@ -146,15 +282,19 @@ Item {
     Loader {
         id: millerLoader
         anchors.fill: parent
+        anchors.topMargin: folderFilterBar.height
         active: root.viewMode === "miller" || item !== null
         sourceComponent: Component {
             FileMillerView {
+                editingFolderFilter: root.editingFolderFilter
                 property bool zoomReady: false
                 visible: root.viewMode === "miller"
-                fileModel: visible ? root.fileModel : null
+                fileModel: visible ? root.displayedModel : null
+                literalHighlight: root.folderFilterActive
                 currentPath: root.currentPath
 
                 onFileActivated: (fp, isDir) => root.fileActivated(fp, isDir)
+                onFilterKeyPressed: event => root.handleFilterKey(event)
                 onContextMenuRequested: (fp, isDir, pos) => root.contextMenuRequested(fp, isDir, pos)
                 onSelectionChanged: root.selectionChanged()
                 onInteractionStarted: root.interactionStarted()

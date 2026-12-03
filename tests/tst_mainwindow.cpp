@@ -140,6 +140,8 @@ class TestMainWindow : public QObject
             ctx->setContextProperty("splitFsModel", splitFsModel);
             ctx->setContextProperty("millerParentModel", millerParentModel);
             ctx->setContextProperty("millerPreviewModel", millerPreviewModel);
+            ctx->setContextProperty("folderFilter", new SearchProxyModel(&owner, false));
+            ctx->setContextProperty("splitFolderFilter", new SearchProxyModel(&owner, false));
             ctx->setContextProperty("devices", devices);
             ctx->setContextProperty("recentFiles", recentFiles);
             ctx->setContextProperty("searchProxy", searchProxy);
@@ -1755,6 +1757,105 @@ private slots:
         QVERIFY(dialog);
         QTRY_VERIFY(dialog->isVisible());
         QCOMPARE(root->property("runCandidatePath").toString(), script);
+    }
+
+    void testTypingFiltersDisplayedFiles_data()
+    {
+        QTest::addColumn<QString>("viewMode");
+        QTest::addColumn<bool>("split");
+        QTest::newRow("grid") << "grid" << false;
+        QTest::newRow("detailed") << "detailed" << false;
+        QTest::newRow("miller") << "miller" << false;
+        QTest::newRow("secondary") << "detailed" << true;
+    }
+
+    void testTypingFiltersDisplayedFiles()
+    {
+        QFETCH(QString, viewMode);
+        QFETCH(bool, split);
+        App app;
+        const QString directory = app.home.filePath("files");
+        QVERIFY(QDir().mkpath(directory + "/archive"));
+        const QString match = directory + "/optic-notes [draft].txt";
+        for (const QString &path : {match, directory + "/optic-novel.txt", directory + "/beam.csv",
+                                    directory + "/archive/optic-notes.txt"}) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("test");
+        }
+        QVERIFY(app.load());
+        auto *config = qobject_cast<ConfigManager *>(
+            app.engine.rootContext()->contextProperty("config").value<QObject *>());
+        QVERIFY(config);
+        config->saveSettings({{QStringLiteral("dependencyStartupCheck"), false}});
+
+        auto *tab = app.tabModel->activeTab();
+        tab->setViewMode(viewMode);
+        tab->navigateTo(split ? app.home.path() : directory);
+        const QString pane = split ? QStringLiteral("secondary") : QStringLiteral("primary");
+        if (split) {
+            QVERIFY(QMetaObject::invokeMethod(app.window, "toggleSplitView"));
+            tab->navigateSecondaryTo(directory);
+            QTRY_COMPARE(app.window->property("splitTransitionProgress").toReal(), 1.0);
+            QVERIFY(QMetaObject::invokeMethod(app.window, "setActivePane", Q_ARG(QVariant, pane)));
+        }
+        auto *status = app.item("statusBar");
+        QVERIFY(status);
+        QTRY_COMPARE(status->property("itemCount").toInt(), 4);
+        QVariant containerVariant;
+        QVERIFY(QMetaObject::invokeMethod(app.window, "fileViewForPane", Q_RETURN_ARG(QVariant, containerVariant),
+                                          Q_ARG(QVariant, pane)));
+        auto *container = containerVariant.value<QQuickItem *>();
+        QVERIFY(container);
+        auto *input = App::findItem(container, "folderFilterInput");
+        QVERIFY(input && !input->isVisible());
+        QVariant subVariant;
+        QTRY_VERIFY(QMetaObject::invokeMethod(app.window, "activeSubView", Q_RETURN_ARG(QVariant, subVariant))
+                    && subVariant.value<QQuickItem *>()
+                    && subVariant.value<QQuickItem *>()->hasActiveFocus());
+
+        QTest::keyClick(app.window, Qt::Key_N);
+        QTRY_VERIFY(input->isVisible());
+        QTRY_VERIFY(input->hasActiveFocus());
+        QCOMPARE(input->property("text").toString(), QStringLiteral("n"));
+        QCOMPARE(status->property("itemCount").toInt(), 2);
+        QTest::keyClick(app.window, Qt::Key_O);
+        QCOMPARE(input->property("text").toString(), QStringLiteral("no"));
+        QCOMPARE(status->property("itemCount").toInt(), 2);
+        QTest::keyClick(app.window, Qt::Key_T);
+        QCOMPARE(input->property("text").toString(), QStringLiteral("not"));
+        QCOMPARE(status->property("itemCount").toInt(), 1);
+        QTRY_VERIFY(App::findTextContaining(container, QStringLiteral("<b>not</b>")));
+        QTest::keyClick(app.window, Qt::Key_X);
+        QCOMPARE(status->property("itemCount").toInt(), 0);
+        QTest::keyClick(app.window, Qt::Key_Backspace);
+        QCOMPARE(input->property("text").toString(), QStringLiteral("not"));
+        QCOMPARE(status->property("itemCount").toInt(), 1);
+
+        QTest::keyClick(app.window, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(app.window, Qt::Key_BracketLeft);
+        QCOMPARE(input->property("text").toString(), QStringLiteral("["));
+        QCOMPARE(status->property("itemCount").toInt(), 1);
+        QTRY_VERIFY(App::findTextContaining(container, QStringLiteral("<b>[</b>")));
+        QTest::keyClick(app.window, Qt::Key_Down);
+        QTRY_VERIFY(!input->hasActiveFocus());
+        QVariant paths;
+        QVERIFY(QMetaObject::invokeMethod(app.window, "getSelectedPaths", Q_RETURN_ARG(QVariant, paths),
+                                          Q_ARG(QVariant, pane)));
+        QCOMPARE(paths.toStringList(), QStringList{match});
+
+        QTest::keyClick(app.window, Qt::Key_Escape);
+        QTRY_VERIFY(!input->isVisible());
+        QCOMPARE(status->property("itemCount").toInt(), 4);
+        QVERIFY(!app.window->property("searchMode").toBool());
+        QTest::keyClick(app.window, Qt::Key_N);
+        QTRY_VERIFY(input->isVisible());
+        if (split)
+            tab->navigateSecondaryTo(directory + "/archive");
+        else
+            tab->navigateTo(directory + "/archive");
+        QTRY_VERIFY(!input->isVisible());
+        QTRY_COMPARE(status->property("itemCount").toInt(), 1);
     }
 
     // Typing debounces the recursive search: a burst of keystrokes starts one
