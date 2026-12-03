@@ -2165,6 +2165,13 @@ ApplicationWindow {
     readonly property var newFileDialog: newFileDialogLoader.item
 
     // ── App Chooser dialog ──────────────────────────────────────────────────
+    function setDefaultApplication(mimeType, desktopFile) {
+        const error = fsModel.setDefaultApp(mimeType, desktopFile)
+        if (!error)
+            toast.show(qsTr("Default application saved"), "success")
+        return error
+    }
+
     Loader {
         id: appChooserDialogLoader
         objectName: "appChooserDialogLoader"
@@ -2185,10 +2192,12 @@ ApplicationWindow {
                 property bool makeDefault: false
                 property var allApps: []
                 property string searchText: ""
+                property string errorText: ""
 
                 onOpened: {
                     appSearchField.text = ""
                     appChooserDialog.searchText = ""
+                    appChooserDialog.errorText = ""
                     appChooserDialog.allApps = root.paneBaseModel(root.activePane).allInstalledApps()
                     appSearchField.inputItem.forceActiveFocus()
                 }
@@ -2272,48 +2281,42 @@ ApplicationWindow {
                                         anchors.fill: parent
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: {
-                                            if (appChooserDialog.makeDefault && appChooserDialog.mimeType !== "")
-                                                root.paneBaseModel(root.activePane).setDefaultApp(appChooserDialog.mimeType, modelData.desktopFile)
+                                            if (appChooserDialog.makeDefault && appChooserDialog.mimeType !== "") {
+                                                const error = root.setDefaultApplication(appChooserDialog.mimeType, modelData.desktopFile)
+                                                if (error) toast.show(error, "error")
+                                            }
                                             fileOps.openFileWith(appChooserDialog.filePath, modelData.desktopFile)
                                             appChooserDialog.close()
                                         }
                                     }
                                 }
 
-                                Rectangle {
-                                    id: setDefaultBtn
-                                    Layout.preferredWidth: setDefaultLabel.implicitWidth + 16
-                                    Layout.preferredHeight: 24
+                                Q.Button {
+                                    objectName: "makeDefaultApplication_" + index
                                     Layout.alignment: Qt.AlignVCenter
-                                    radius: Theme.radiusSmall
-                                    color: setDefaultMa.containsMouse
-                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.2)
-                                        : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.1)
-                                    visible: delegateHover.hovered && appChooserDialog.mimeType !== ""
-
-                                    Text {
-                                        id: setDefaultLabel
-                                        anchors.centerIn: parent
-                                        text: "Set Default"
-                                        color: Theme.accent
-                                        font.pointSize: Theme.fontSmall
-                                        font.weight: Font.DemiBold
-                                    }
-
-                                    MouseArea {
-                                        id: setDefaultMa
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            root.paneBaseModel(root.activePane).setDefaultApp(appChooserDialog.mimeType, modelData.desktopFile)
+                                    visible: appChooserDialog.mimeType !== ""
+                                    text: qsTr("Make Default")
+                                    variant: "ghost"
+                                    size: "small"
+                                    onClicked: {
+                                        appChooserDialog.errorText = root.setDefaultApplication(appChooserDialog.mimeType, modelData.desktopFile)
+                                        if (!appChooserDialog.errorText)
                                             appChooserDialog.close()
-                                        }
                                     }
                                 }
                             }
                         }
                     }
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    visible: appChooserDialog.errorText !== ""
+                    text: appChooserDialog.errorText
+                    textFormat: Text.PlainText
+                    color: Theme.error
+                    font.pointSize: Theme.fontSmall
+                    wrapMode: Text.Wrap
                 }
 
                 Text {
@@ -2787,8 +2790,9 @@ ApplicationWindow {
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: {
                                                 if (!modelData.isDefault) {
-                                                    propertiesDialog.fileModelRef.setDefaultApp(propertiesDialog.props.mimeType, modelData.desktopFile)
-                                                    propertiesDialog.apps = propertiesDialog.fileModelRef.availableApps(propertiesDialog.props.mimeType)
+                                                    const error = root.setDefaultApplication(propertiesDialog.props.mimeType, modelData.desktopFile)
+                                                    if (error) toast.show(error, "error")
+                                                    else propertiesDialog.apps = propertiesDialog.fileModelRef.availableApps(propertiesDialog.props.mimeType)
                                                 }
                                             }
                                         }
@@ -3260,7 +3264,8 @@ ApplicationWindow {
                 onOpenInNewTabRequested: (path) => root.openPathInNewTab(path)
                 onOpenWithRequested: (path, desktopFile) => fileOps.openFileWith(path, desktopFile)
                 onSetDefaultAppRequested: (mimeType, desktopFile) => {
-                    root.paneBaseModel(root.activePane).setDefaultApp(mimeType, desktopFile)
+                    const error = root.setDefaultApplication(mimeType, desktopFile)
+                    if (error) toast.show(error, "error")
                 }
                 onChooseAppRequested: (path, mimeType) => {
                     appChooserDialogLoader.active = true

@@ -2289,6 +2289,70 @@ private slots:
         statusBar->setProperty("diskFree", -1.0);
         QTRY_VERIFY(!meter->isVisible());
     }
+
+    void testChooseApplicationMakesDefaultAndReportsFailure()
+    {
+        if (QStandardPaths::findExecutable("gio").isEmpty())
+            QSKIP("GIO is required");
+
+        App app;
+        const QString userConfig = app.home.filePath("user-config");
+        const QString systemConfig = app.home.filePath("system-config");
+        const QString data = app.home.filePath("data");
+        QVERIFY(QDir().mkpath(data + "/applications"));
+        QVERIFY(QDir().mkpath(systemConfig));
+        QFile blocked(userConfig);
+        QVERIFY(blocked.open(QIODevice::WriteOnly));
+        blocked.close();
+        QFile desktop(data + "/applications/hyprfm-test-editor.desktop");
+        QVERIFY(desktop.open(QIODevice::WriteOnly));
+        desktop.write("[Desktop Entry]\nType=Application\nName=Editor\nExec=true %f\nMimeType=application/json;\n");
+        desktop.close();
+        QFile fallback(systemConfig + "/mimeapps.list");
+        QVERIFY(fallback.open(QIODevice::WriteOnly));
+        fallback.write("[Default Applications]\napplication/json=hyprfm-test-editor.desktop;\n");
+        fallback.close();
+
+        const QMap<QByteArray, QByteArray> environment {
+            {"XDG_CONFIG_HOME", userConfig.toUtf8()}, {"XDG_CONFIG_DIRS", systemConfig.toUtf8()},
+            {"XDG_DATA_HOME", data.toUtf8()}, {"XDG_DATA_DIRS", data.toUtf8()},
+            {"XDG_CURRENT_DESKTOP", "umbriel"}
+        };
+        QMap<QByteArray, QByteArray> previous;
+        for (auto iter = environment.cbegin(); iter != environment.cend(); ++iter) {
+            previous.insert(iter.key(), qgetenv(iter.key().constData()));
+            qputenv(iter.key().constData(), iter.value());
+        }
+        auto restore = qScopeGuard([&previous] {
+            for (auto iter = previous.cbegin(); iter != previous.cend(); ++iter) {
+                if (iter.value().isNull()) qunsetenv(iter.key().constData());
+                else qputenv(iter.key().constData(), iter.value());
+            }
+        });
+
+        QVERIFY(app.load());
+        auto *chooserLoader = app.item("appChooserDialogLoader");
+        QVERIFY(chooserLoader && chooserLoader->setProperty("active", true));
+        auto *chooser = app.window->property("appChooserDialog").value<QQuickItem *>();
+        QVERIFY(chooser);
+        QVERIFY(chooser->setProperty("mimeType", "text/plain"));
+        QVERIFY(QMetaObject::invokeMethod(chooser, "open"));
+        QTRY_VERIFY(App::findItem(chooser, "makeDefaultApplication_0"));
+        auto *button = App::findItem(chooser, "makeDefaultApplication_0");
+        QVERIFY(button->isVisible());
+        QTest::mouseClick(app.window, Qt::LeftButton, {}, app.center(button));
+        QTRY_VERIFY(!chooser->property("errorText").toString().isEmpty());
+        QVERIFY(chooser->isVisible());
+
+        QVERIFY(blocked.remove());
+        QVERIFY(QDir().mkpath(userConfig));
+        QTest::mouseClick(app.window, Qt::LeftButton, {}, app.center(button));
+        QTRY_VERIFY2(!chooser->isVisible(), qPrintable(chooser->property("errorText").toString()));
+        auto *model = app.engine.rootContext()->contextProperty("fsModel").value<FileSystemModel *>();
+        QVERIFY(model);
+        QCOMPARE(model->defaultApp("text/plain"), QString("hyprfm-test-editor.desktop"));
+        QVERIFY(QFile::exists(userConfig + "/mimeapps.list"));
+    }
 };
 
 QTEST_MAIN(TestMainWindow)
