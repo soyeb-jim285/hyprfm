@@ -1,6 +1,7 @@
 #include "services/undomanager.h"
 #include "services/xdgtrash.h"
 #include "services/fileoperations.h"
+#include "services/filesystemtasks.h"
 
 #include <QFileInfo>
 #include <QDir>
@@ -366,16 +367,22 @@ void UndoManager::executeRedo(const UndoRecord &rec)
 
 void UndoManager::restoreFromTrash(const QStringList &originalPaths)
 {
-    QStringList restoreTargets;
+    if (originalPaths.isEmpty() || !m_fileOps)
+        return;
 
-    for (const QString &origPath : originalPaths) {
-        const QString trashUri = latestTrashedPathForOriginalPath(QDir::cleanPath(origPath));
-        if (!trashUri.isEmpty())
-            restoreTargets.append(trashUri);
-    }
+    watchFilesystemTask(this, QByteArrayLiteral("trash"), [originalPaths]() {
+        QStringList restoreTargets;
 
-    if (!restoreTargets.isEmpty())
-        m_fileOps->restoreFromTrash(restoreTargets);
+        for (const QString &origPath : originalPaths) {
+            const QString trashUri = latestTrashedPathForOriginalPath(QDir::cleanPath(origPath));
+            if (!trashUri.isEmpty())
+                restoreTargets.append(trashUri);
+        }
+        return restoreTargets;
+    }, [this](const QStringList &restoreTargets) {
+        if (!restoreTargets.isEmpty() && m_fileOps)
+            m_fileOps->restoreFromTrash(restoreTargets);
+    });
 }
 
 void UndoManager::restoreBackupPaths(const QStringList &targets, const QStringList &backupPaths)

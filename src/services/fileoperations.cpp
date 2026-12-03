@@ -1,4 +1,5 @@
 #include "services/fileoperations.h"
+#include "services/filesystemtasks.h"
 #include "services/archivepassword.h"
 #include "services/cloudmounts.h"
 #include "services/giotransferworker.h"
@@ -23,7 +24,6 @@
 #include <QSettings>
 #include <QSet>
 #include <QStandardPaths>
-#include <QStorageInfo>
 #include <csignal>
 #include <QTemporaryFile>
 #include <QUuid>
@@ -393,6 +393,12 @@ QString locationFileName(const QString &path)
 
     const QFileInfo info(normalized);
     return info.fileName().isEmpty() ? normalized : info.fileName();
+}
+
+QString nameExtension(const QString &name)
+{
+    const qsizetype dot = name.lastIndexOf(u'.');
+    return dot > 0 ? name.mid(dot + 1) : QString();
 }
 
 void appendUniqueLocation(QStringList *paths, const QString &path)
@@ -794,34 +800,22 @@ QString homeTrashFilesPath()
     return XdgTrash::homeRoot() + "/files";
 }
 
-QString existingLookupPathFor(const QString &path)
-{
-    QString candidate = QDir::cleanPath(path);
-    if (candidate.isEmpty())
-        return QDir::homePath();
-
-    const QFileInfo info(candidate);
-    candidate = info.isDir() ? info.absoluteFilePath() : info.absolutePath();
-
-    while (!candidate.isEmpty() && !QFileInfo::exists(candidate)) {
-        const QString parent = QFileInfo(candidate).absolutePath();
-        if (parent == candidate)
-            break;
-        candidate = parent;
-    }
-
-    return QFileInfo::exists(candidate) ? candidate : QDir::homePath();
-}
-
 QStringList trashRootCandidatesForPath(const QString &path)
 {
     QStringList roots;
 
     const QString cleanPath = QDir::cleanPath(path);
     if (!cleanPath.isEmpty()) {
-        const QString lookupPath = existingLookupPathFor(cleanPath);
-        const QString storageRoot = QDir::cleanPath(QStorageInfo(lookupPath).rootPath());
-        if (!storageRoot.isEmpty() && storageRoot != "/") {
+        // The UI calls this for each active pane. Mount-table lookup needs
+        // neither a stat of the path nor a statfs of the selected volume.
+        const MountTable mounts;
+        const QString storageRoot = mounts.mountPointForPath(cleanPath);
+        // The freedesktop trash spec wants a volume's own .Trash-$uid only for files
+        // on another filesystem than the home trash.  "Not on /" is not that test:
+        // with /home as its own mount (btrfs subvolumes, a separate partition), every
+        // file in home would be sent to /home/.Trash-$uid, which the user cannot create.
+        const QString homeTrashStorageRoot = mounts.mountPointForPath(XdgTrash::homeRoot());
+        if (!storageRoot.isEmpty() && storageRoot != "/" && storageRoot != homeTrashStorageRoot) {
             const QString uid = currentUidString();
             roots.append(QDir(storageRoot).filePath(".Trash-" + uid));
             roots.append(QDir(storageRoot).filePath(".Trash/" + uid));
@@ -840,6 +834,12 @@ QString matchingTrashFilesRoot(const QString &path)
 
     const QString cleanPath = QDir::cleanPath(path);
     if (cleanPath.isEmpty())
+        return {};
+    const QString homeFiles = homeTrashFilesPath();
+    if (cleanPath == homeFiles || cleanPath.startsWith(homeFiles + QLatin1Char('/')))
+        return homeFiles;
+    if (!cleanPath.contains(QLatin1String("/.Trash-"))
+        && !cleanPath.contains(QLatin1String("/.Trash/")))
         return {};
 
     for (const QString &trashRoot : trashRootCandidatesForPath(cleanPath)) {
@@ -1278,6 +1278,61 @@ int FileOperations::moveFiles(const QStringList &sources, const QString &destina
 int FileOperations::moveResolvedItems(const QVariantList &operations)
 {
     return transferResolvedItems(operations, true);
+}
+
+QString FileOperations::fileExtension(const QString &path) const
+{
+    return nameExtension(locationFileName(path));
+}
+
+void FileOperations::requestExtensionMatches(QObject *requester, int requestId, const QString &path)
+{
+    const QString directory = parentLocation(path);
+    const QString extension = fileExtension(path);
+    if (!requester || extension.isEmpty() || directory.isEmpty() || isTrashPath(path))
+        return;
+
+    // List just the clicked file's parent. The confirmation receives a
+    // snapshot, so a subsequent navigation or new file cannot widen it.
+    QByteArray poolKey = MountTable().forPath(directory);
+    if (poolKey.isEmpty() && isRemoteUriPath(directory)) {
+        const QUrl url(directory);
+        poolKey = (url.scheme() + QStringLiteral("://") + url.authority()).toUtf8();
+    }
+    watchFilesystemTask(requester, poolKey, [directory, extension]() {
+        GFile *folder = gFileForLocation(directory);
+        GError *error = nullptr;
+        GFileEnumerator *entries = g_file_enumerate_children(folder,
+            G_FILE_ATTRIBUTE_STANDARD_NAME "," G_FILE_ATTRIBUTE_STANDARD_TYPE,
+            G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS, nullptr, &error);
+        g_object_unref(folder);
+
+        QStringList paths;
+        if (entries) {
+            while (GFileInfo *entry = g_file_enumerator_next_file(entries, nullptr, &error)) {
+                const auto type = g_file_info_get_file_type(entry);
+                const QString name = QFile::decodeName(g_file_info_get_name(entry));
+                if ((type == G_FILE_TYPE_REGULAR || type == G_FILE_TYPE_SYMBOLIC_LINK)
+                    && nameExtension(name).compare(extension, Qt::CaseInsensitive) == 0) {
+                    paths.append(joinLocation(directory, name));
+                }
+                g_object_unref(entry);
+            }
+            g_object_unref(entries);
+        }
+
+        QVariantMap result{{QStringLiteral("directory"), directory}, {QStringLiteral("extension"), extension}};
+        if (error) {
+            result[QStringLiteral("error")] = QString::fromUtf8(error->message);
+            g_error_free(error);
+        } else {
+            result[QStringLiteral("paths")] = paths;
+        }
+        return result;
+    }, [guard = QPointer<FileOperations>(this), requester, requestId](const QVariantMap &result) {
+        if (guard)
+            emit guard->extensionMatchesReady(requester, requestId, result);
+    });
 }
 
 int FileOperations::trashFiles(const QStringList &paths)
