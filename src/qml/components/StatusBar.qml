@@ -10,9 +10,10 @@ Rectangle {
     Accessible.name: {
         var parts = []
         if (selectedCount > 0) parts.push(selectedCount + " selected")
-        else parts.push(itemCount + " items")
+        else parts.push(itemSummary || itemCount + " items")
         if (folderCount > 0) parts.push(folderCount + " folders")
         if (selectedSize) parts.push(selectedSize)
+        if (viewZoomPercent > 0) parts.push(viewZoomLabel.text)
         if (diskTotal > 0) {
             parts.push(Quill.Format.bytes(diskFree) + " free of "
                        + Quill.Format.bytes(diskTotal))
@@ -21,11 +22,13 @@ Rectangle {
     }
 
     property int itemCount: 0
+    property string itemSummary: ""
     property int folderCount: 0
     property int selectedCount: 0
     property string selectedSize: ""
     property bool selectedSizePending: false
     property string searchStatus: ""
+    property int viewZoomPercent: 0
     // -1 where the location has no filesystem worth reporting (trash, remote,
     // recents). Real numbers, not int: a disk is bigger than 2 GiB.
     property real diskFree: -1
@@ -52,7 +55,7 @@ Rectangle {
         }
     }
 
-    height: 28
+    implicitHeight: Math.max(28, viewZoomLabel.implicitHeight + 8)
     color: Theme.mantle
     clip: false
 
@@ -136,7 +139,9 @@ Rectangle {
         Text {
             Layout.fillWidth: true
             visible: !statusBar.showLoading
+            elide: Text.ElideRight
             text: {
+                if (statusBar.itemSummary !== "") return statusBar.itemSummary
                 const files = statusBar.itemCount - statusBar.folderCount
                 return statusBar.itemCount + " items (" + statusBar.folderCount + " folders, " + files + " files)"
             }
@@ -161,6 +166,16 @@ Rectangle {
             verticalAlignment: Text.AlignVCenter
         }
 
+        Text {
+            id: viewZoomLabel
+            objectName: "viewZoomLabel"
+            visible: statusBar.viewZoomPercent > 0
+            text: qsTr("Zoom %1%").arg(statusBar.viewZoomPercent)
+            Accessible.name: qsTr("File view zoom %1%").arg(statusBar.viewZoomPercent)
+            color: Theme.subtext
+            font.pointSize: Theme.fontSmall
+        }
+
         // Disk usage, the way Dolphin shows it: the text sits on the bar
         // rather than beside it. The fill is deliberately low alpha so the
         // label stays readable across it in either theme. Wording and the
@@ -172,9 +187,7 @@ Rectangle {
             readonly property real usedFraction: statusBar.diskTotal > 0
                 ? Math.max(0, Math.min(1, 1 - statusBar.diskFree / statusBar.diskTotal))
                 : 0
-            readonly property color fillColor: usedFraction >= 0.90
-                ? Theme.error
-                : usedFraction >= 0.75 ? Theme.warning : Theme.accent
+            readonly property color fillColor: Theme.usageColor(usedFraction * 100)
 
             Layout.preferredWidth: diskLabel.implicitWidth + 20
             Layout.preferredHeight: 18
