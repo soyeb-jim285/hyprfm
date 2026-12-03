@@ -216,6 +216,8 @@ bool SearchProxyModel::matchesSize(const QModelIndex &sourceIndex) const
     if (dir) return true;
 
     qint64 size = sourceModel()->data(sourceIndex, FileSystemModel::FileSizeRole).toLongLong();
+    if (size < 0)
+        return false;
 
     if (m_sizeFilter == "tiny")    return size < 10 * 1024;
     if (m_sizeFilter == "small")   return size < 1024 * 1024;

@@ -113,6 +113,12 @@ private slots:
     // chosen. Test mode keeps the user's own mimeapps.list out of it.
     void testOpenFileAsksOnlyWithoutAChosenDefault()
     {
+        const QByteArray previousXdgConfigDirs = qgetenv("XDG_CONFIG_DIRS");
+        const bool hadXdgConfigDirs = qEnvironmentVariableIsSet("XDG_CONFIG_DIRS");
+        const QByteArray previousXdgDataDirs = qgetenv("XDG_DATA_DIRS");
+        const bool hadXdgDataDirs = qEnvironmentVariableIsSet("XDG_DATA_DIRS");
+        qputenv("XDG_CONFIG_DIRS", "/nonexistent");
+        qputenv("XDG_DATA_DIRS", "/nonexistent");
         const QString config = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
         const QString apps = QStandardPaths::writableLocation(QStandardPaths::ApplicationsLocation);
         QVERIFY(QDir().mkpath(config));
@@ -120,7 +126,18 @@ private slots:
         const QString list = config + "/mimeapps.list";
         const QString entry = apps + "/hyprfm-test-true.desktop";
         QFile::remove(list);
-        const auto cleanup = qScopeGuard([&] { QFile::remove(list); QFile::remove(entry); });
+        const auto cleanup = qScopeGuard([&] {
+            QFile::remove(list);
+            QFile::remove(entry);
+            if (hadXdgConfigDirs)
+                qputenv("XDG_CONFIG_DIRS", previousXdgConfigDirs);
+            else
+                qunsetenv("XDG_CONFIG_DIRS");
+            if (hadXdgDataDirs)
+                qputenv("XDG_DATA_DIRS", previousXdgDataDirs);
+            else
+                qunsetenv("XDG_DATA_DIRS");
+        });
         const auto write = [](const QString &path, const QByteArray &data) {
             QFile file(path);
             return file.open(QIODevice::WriteOnly) && file.write(data) == data.size();
@@ -1592,8 +1609,11 @@ private slots:
         // Cancel once extraction has clearly started (7z created its output
         // folder but cannot be done yet), so the operation must end early and
         // report a failure rather than extracting every file.
-        QTRY_VERIFY_WITH_TIMEOUT(
-            QFileInfo(extractDir.path() + QLatin1String("/payload")).exists(), 10000);
+        QElapsedTimer waitPayload;
+        waitPayload.start();
+        while (!QFileInfo(extractDir.path() + QLatin1String("/payload")).exists() && waitPayload.elapsed() < 10000)
+            QTest::qWait(2);
+        QVERIFY(QFileInfo(extractDir.path() + QLatin1String("/payload")).exists());
         ops.cancelTransfer(id);
         QTRY_VERIFY_WITH_TIMEOUT(!ops.busy(), 8000);
 
