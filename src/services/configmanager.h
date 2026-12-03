@@ -46,6 +46,7 @@ class ConfigManager : public QObject
     Q_PROPERTY(QString sidebarHeader READ sidebarHeader NOTIFY configChanged)
     Q_PROPERTY(int sidebarAutoHideWidth READ sidebarAutoHideWidth NOTIFY configChanged)
     Q_PROPERTY(QStringList hiddenQuickAccess READ hiddenQuickAccess NOTIFY configChanged)
+    Q_PROPERTY(QStringList hiddenDevices READ hiddenDevices NOTIFY configChanged)
     Q_PROPERTY(QStringList bookmarks READ bookmarks NOTIFY configChanged)
     Q_PROPERTY(QVariantMap bookmarkNames READ bookmarkNames NOTIFY configChanged)
     Q_PROPERTY(QVariantList savedSplits READ savedSplits NOTIFY savedSplitsChanged)
@@ -123,6 +124,7 @@ public:
     // Window width below which the sidebar folds away on its own; 0 disables it.
     int sidebarAutoHideWidth() const;
     QStringList hiddenQuickAccess() const;
+    QStringList hiddenDevices() const;
     // Detailed (list) view columns, in display order. "name" is always present.
     QStringList listColumns() const;
     QVariantMap listColumnWidths() const;
@@ -248,6 +250,7 @@ private:
     QString m_sidebarHeader;  // "name" | "logo" | "button" | "none"
     int m_sidebarAutoHideWidth;
     QStringList m_hiddenQuickAccess;
+    QStringList m_hiddenDevices;
     QStringList m_listColumns;
     QVariantMap m_listColumnWidths;
     void setListColumnsNormalized(const QStringList &columns, const QVariantMap &widths);

@@ -759,6 +759,30 @@ private slots:
         QCOMPARE(mgr4.hiddenQuickAccess(), QStringList());
     }
 
+    void testSaveHiddenDevices()
+    {
+        QTemporaryDir dir;
+        QString path = dir.path() + "/config.toml";
+
+        ConfigManager mgr(path);
+        QCOMPARE(mgr.hiddenDevices(), QStringList());
+
+        mgr.saveSettings(QVariantMap{
+            {"hiddenDevices", QVariantList{QString("zroot"), QString("/dev/sdb3")}}
+        });
+        ConfigManager mgr2(path);
+        QCOMPARE(mgr2.hiddenDevices(), QStringList({"zroot", "/dev/sdb3"}));
+
+        // Saving another sidebar key must not drop the hidden devices.
+        mgr2.saveSettings(QVariantMap{{"hiddenQuickAccess", QStringList{"Trash"}}});
+        ConfigManager mgr3(path);
+        QCOMPARE(mgr3.hiddenDevices(), QStringList({"zroot", "/dev/sdb3"}));
+
+        mgr3.saveSettings(QVariantMap{{"hiddenDevices", QStringList{}}});
+        ConfigManager mgr4(path);
+        QCOMPARE(mgr4.hiddenDevices(), QStringList());
+    }
+
     // Hand-edited config: both new keys must be read straight from TOML.
     void testLoadSidebarAndDependencyKeys()
     {

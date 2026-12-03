@@ -793,6 +793,8 @@ Rectangle {
 
                 delegate: Rectangle {
                     id: deviceDelegate
+                    visible: config.hiddenDevices.indexOf(model.deviceName) < 0
+                             && (!model.devicePath || config.hiddenDevices.indexOf(model.devicePath) < 0)
                     width: parent.width - Theme.spacing
                     anchors.horizontalCenter: parent.horizontalCenter
                     height: 36
