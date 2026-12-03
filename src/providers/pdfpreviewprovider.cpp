@@ -1,11 +1,14 @@
 #include "providers/pdfpreviewprovider.h"
+#include "services/documentformats.h"
 #include "services/filesystemtasks.h"
 
+#include <QBuffer>
 #include <QDateTime>
 #include <QDeadlineTimer>
 #include <QFileInfo>
 #include <QCache>
 #include <QHash>
+#include <QMimeDatabase>
 #include <QMutex>
 #include <QMutexLocker>
 #include <QProcess>
@@ -230,16 +233,6 @@ QSet<QString> &failedRenders()
 // folder of PDFs re-renders on every launch and on every scroll back. The
 // rendered JPEG is a few tens of KB; keeping it on disk turns a ~50 ms
 // pdftoppm run into a file read.
-// poppler's own tolerance: the %PDF- header may sit anywhere in the first
-// kilobyte, after a BOM or stray bytes.
-bool looksLikePdf(const QString &path)
-{
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly))
-        return false;
-    return file.read(1024).contains("%PDF-");
-}
-
 QString pageCacheDir()
 {
     // Not cached in a static: it is only consulted on a cache miss or a write,
@@ -368,14 +361,104 @@ QImage renderPageTask(const PdfPreviewResponse::SharedState &state)
     if (cancelled.load() || page < 0 || path.isEmpty() || !QFileInfo(path).isFile())
         return {};
 
+    HyprFmDocuments::DocumentBackend backend = HyprFmDocuments::documentBackendForPath(path);
+    if (backend == HyprFmDocuments::DocumentBackend::None) {
+        static auto *mimeMutex = new QMutex;
+        static auto *mimeDb = new QMimeDatabase;
+        QString mime;
+        {
+            QMutexLocker locker(mimeMutex);
+            mime = mimeDb->mimeTypeForFile(path).name();
+        }
+        backend = HyprFmDocuments::documentBackendForPath(path, mime);
+    }
+
+    QImage image;
+    if (backend == HyprFmDocuments::DocumentBackend::MuPdf
+        || backend == HyprFmDocuments::DocumentBackend::DjVu) {
+        const QString executable = backend == HyprFmDocuments::DocumentBackend::MuPdf
+            ? QStringLiteral("mutool")
+            : QStringLiteral("ddjvu");
+        if (cancelled.load() || QStandardPaths::findExecutable(executable).isEmpty())
+            return {};
+        if (!HyprFmDocuments::looksLikeDocument(path, backend) || cancelled.load())
+            return {};
+
+        const int rawW = requestedSize.width() > 0 ? qBound(64, requestedSize.width(), 4096) : 1200;
+        const int rawH = requestedSize.height() > 0 ? qBound(64, requestedSize.height(), 4096) : 1600;
+        const int qw = qMin(4096, ((rawW + 63) / 64) * 64);
+        const int qh = qMin(4096, ((rawH + 63) / 64) * 64);
+        const QString tag = backend == HyprFmDocuments::DocumentBackend::MuPdf
+            ? QStringLiteral("mupdf:")
+            : QStringLiteral("djvu:");
+        const QString key = path + QLatin1Char('\0')
+            + QString::number(QFileInfo(path).lastModified().toMSecsSinceEpoch())
+            + QLatin1Char('\0') + QString::number(page)
+            + QLatin1Char('@') + tag + QString::number(qw) + QLatin1Char('x') + QString::number(qh);
+
+        if (tryMemoryCache(key, image) || tryDiskCache(key, image))
+            return image;
+
+        {
+            QMutexLocker locker(&renderCacheMutex());
+            if (failedRenders().contains(key))
+                return {};
+        }
+
+        const QStringList args = backend == HyprFmDocuments::DocumentBackend::MuPdf
+            ? QStringList{
+                QStringLiteral("draw"),
+                QStringLiteral("-q"),
+                QStringLiteral("-c"), QStringLiteral("rgb"),
+                QStringLiteral("-W"), QString::number(HyprFmDocuments::kEbookPageWidth),
+                QStringLiteral("-H"), QString::number(HyprFmDocuments::kEbookPageHeight),
+                QStringLiteral("-S"), QString::number(HyprFmDocuments::kEbookFontSize),
+                QStringLiteral("-w"), QString::number(qw),
+                QStringLiteral("-h"), QString::number(qh),
+                QStringLiteral("-F"), QStringLiteral("pnm"),
+                QStringLiteral("-o"), QStringLiteral("-"),
+                path,
+                QString::number(page + 1),
+            }
+            : QStringList{
+                QStringLiteral("-format=ppm"),
+                QStringLiteral("-page=%1").arg(page + 1),
+                QStringLiteral("-size=%1x%2").arg(qw).arg(qh),
+                path,
+                QStringLiteral("-"),
+            };
+
+        const QByteArray ppm = runPdfCommand(executable, args, 15000, cancelled);
+        if (cancelled.load())
+            return {};
+        if (ppm.isEmpty() || !image.loadFromData(ppm, "PPM") || image.isNull()) {
+            QMutexLocker locker(&renderCacheMutex());
+            failedRenders().insert(key);
+            return {};
+        }
+
+        const qsizetype cost = image.sizeInBytes();
+        {
+            QMutexLocker locker(&renderCacheMutex());
+            renderCache().insert(key, new QImage(image), cost);
+        }
+        QByteArray jpeg;
+        QBuffer buffer(&jpeg);
+        if (buffer.open(QIODevice::WriteOnly) && image.save(&buffer, "JPEG", 90) && !jpeg.isEmpty())
+            writeDiskCache(key, jpeg);
+        return image;
+    }
+
     if (cancelled.load() || QStandardPaths::findExecutable(QStringLiteral("pdftoppm")).isEmpty())
         return {};
 
     // poppler scans the first kilobyte for the header and renders anything it
     // finds one in, so this rejects only what it would reject anyway - but it
     // does so with a 1 KB read instead of a process spawn.
-    if (!looksLikePdf(path) || cancelled.load())
+    if (!HyprFmDocuments::looksLikeDocument(path, HyprFmDocuments::DocumentBackend::Pdf)
+        || cancelled.load()) {
         return {};
+    }
 
     const QSizeF sizePts = pageSizePoints(path, cancelled);
     if (cancelled.load())
@@ -383,7 +466,6 @@ QImage renderPageTask(const PdfPreviewResponse::SharedState &state)
     const int dpi = dpiForRequest(sizePts, requestedSize);
     const QString key = renderKey(path, page, dpi);
 
-    QImage image;
     if (tryMemoryCache(key, image) || tryDiskCache(key, image))
         return image;
 
