@@ -55,7 +55,7 @@ Rectangle {
         }
     }
 
-    implicitHeight: Math.max(28, viewZoomLabel.visible ? viewZoomLabel.implicitHeight + 4 : 0)
+    implicitHeight: Math.max(28, viewZoomLabel.implicitHeight + 8)
     color: Theme.mantle
     clip: false
 
