@@ -9,6 +9,8 @@ FocusScope {
     Accessible.name: "Miller columns view"
 
     property var fileModel: null
+    readonly property alias editingPreview: sourceEditor.active
+    readonly property alias hasUnsavedPreviewEdit: sourceEditor.hasUnsavedChanges
     // Only the search proxy has a searchQuery; other models read undefined.
     readonly property string highlightQuery:
         fileModel && fileModel.searchQuery !== undefined ? fileModel.searchQuery : ""
@@ -170,6 +172,7 @@ FocusScope {
     }
 
     function ensureCurrentColumnFocus() {
+        if (!root.visible || !root.fileModel || sourceEditor.active) return
         currentColumn.forceActiveFocus()
         if (currentColumn.cursorIndex >= 0) {
             currentColumn.positionViewAtIndex(currentColumn.cursorIndex, ListView.Contain)
@@ -734,6 +737,10 @@ FocusScope {
                 focusScheduled = true
                 Qt.callLater(function() {
                     focusScheduled = false
+                    if (sourceEditor.active) {
+                        autoSelectFirst = false
+                        return
+                    }
                     if (pendingFocusPath !== "") {
                         focusPath(pendingFocusPath, pendingFocusReveal)
                     } else if (autoSelectFirst && count > 0) {
@@ -1278,6 +1285,7 @@ FocusScope {
 
             PreviewLoader {
                 id: previewLoader
+                active: root.visible
                 requester: "miller"
                 path: previewColumn.isRemoteUri ? "" : previewColumn.previewFilePath
                 kind: previewColumn.previewKind
@@ -1293,12 +1301,14 @@ FocusScope {
                 if (previewIsDir) return "directory"
                 if (isArchive) return "archive"
                 if (isPdf) return "pdf"
+                if (showingSource) return "source"
                 if (isText) return "text"
                 return ""
             }
             property string metadataHint: ""
             property int pdfPageIndex: 0
             property real pdfWheelAccumulator: 0
+            property int previewRevision: 0
 
             readonly property string _mime: fileProps.mimeType || ""
             readonly property bool isRemoteUri: previewFilePath !== "" && fileOps.isRemotePath(previewFilePath)
@@ -1312,10 +1322,13 @@ FocusScope {
             readonly property bool pdfPreviewAvailable: previewService.pdfPreviewAvailable
             readonly property bool videoPreviewAvailable: runtimeFeatures.ffmpegAvailable
             readonly property bool textHighlightAvailable: runtimeFeatures.batAvailable
-            readonly property bool hasVisualPreview: isImage || (isVideo && videoPreviewAvailable)
+            readonly property bool hasVisualPreview: !showingSource && (isImage || (isVideo && videoPreviewAvailable))
             readonly property string visualSource: {
                 if (!hasVisualPreview || previewFilePath === "") return ""
-                if (isVideo || isTrashUri || isSvg) return "image://thumbnail/" + encodeURIComponent(previewFilePath)
+                if (isSvg)
+                    return "image://thumbnail/" + encodeURIComponent(previewFilePath)
+                        + (previewColumn.previewRevision > 0 ? "?rev=" + previewColumn.previewRevision : "")
+                if (isVideo || isTrashUri) return "image://thumbnail/" + encodeURIComponent(previewFilePath)
                 return "file://" + previewFilePath
             }
             readonly property string pdfImageSource: {
@@ -1339,9 +1352,13 @@ FocusScope {
                     ? previewFileName.substring(previewFileName.lastIndexOf(".") + 1).toLowerCase() : ""
                 return ["ttf", "otf", "woff", "woff2"].indexOf(ext) >= 0
             }
+            readonly property bool sourceAvailable: !isRemoteUri && !previewIsDir && previewFilePath !== ""
+                && (isSvg || (previewService && previewService.hasSourceView(previewFileName)))
+            readonly property bool showingSource: sourceAvailable && previewLoader.showingSource
             readonly property bool isText: {
+                if (showingSource) return true
                 if (isRemoteUri || previewIsDir || isPdf || isImage || isVideo || isAudio || isArchive || isFont) return false
-                if (_mime.startsWith("text/")) return true
+                if (_mime.startsWith("text/") || sourceAvailable) return true
                 var textMimes = [
                     "application/json", "application/xml", "application/x-yaml",
                     "application/toml", "application/x-shellscript",
@@ -1362,27 +1379,22 @@ FocusScope {
                 return textExt.indexOf(ext) >= 0
             }
 
-            // The service decides what it rendered: md2html failing falls
-            // back to bat, and highlighted source must keep the monospace
-            // no-wrap treatment rather than be laid out as a document on the
-            // strength of an extension alone.
-            readonly property bool isMarkdown: previewColumn.textPreview.markdown === true
+            readonly property bool canEditPreview: root.visible
+                && previewFilePath !== "" && !previewIsDir && !isRemoteUri && !isTrashUri
+                && !isPdf && !isVideo && !isAudio && !isArchive && !isFont
+                && (!isImage || isSvg)
+                && (isSvg || (isText && !previewColumn.textPreview.isBinary && previewColumn.textPreview.error === ""))
+
+            // Only rendered documents use proportional text and wrap to the pane.
+            readonly property bool isRichDocument: previewColumn.textPreview.markdown === true
+                || previewColumn.textPreview.htmlDocument === true
             readonly property bool isTable: previewColumn.textPreview.table !== undefined
             // A document's own folder, for the relative image paths a README
             // is written against; without it Qt resolves them against the qrc:
             // path this view was loaded from and draws a broken-image glyph
             // for every one. Segments are encoded so spaces and '#' survive.
-            // Qt draws a rich-text image at its native size, so a README's
-            // screenshots run far outside the column and push the text off
-            // with them. A pixel max-width shrinks anything wider than the
-            // column and leaves whatever already fits alone.
-            function fitMarkdownImages(html, limit) {
-                return html.replace(/<img\b/g,
-                                    '<img style="max-width:' + Math.max(64, Math.floor(limit)) + 'px"')
-            }
-
-            readonly property url markdownBaseUrl: {
-                if (!previewColumn.isMarkdown || previewColumn.previewFilePath === "")
+            readonly property url documentBaseUrl: {
+                if (!previewColumn.isRichDocument || previewColumn.previewFilePath === "" || previewColumn.isTrashUri)
                     return ""
                 var path = previewColumn.previewFilePath
                 var dir = path.substring(0, path.lastIndexOf("/"))
@@ -1488,6 +1500,9 @@ FocusScope {
             }
 
             onPreviewFilePathChanged: {
+                previewRevision = 0
+                if (sourceEditor.active && sourceEditor.filePath !== previewFilePath && !sourceEditor.hasUnsavedChanges)
+                    sourceEditor.closeImmediately(null)
                 pdfHoldSource = ""
                 pdfPageIndex = 0
                 pdfWheelAccumulator = 0
@@ -1498,11 +1513,48 @@ FocusScope {
             Column {
                 anchors.fill: parent
 
+                Item {
+                    id: previewActionBar
+                    width: parent.width
+                    height: (previewColumn.sourceAvailable || previewColumn.canEditPreview)
+                        ? Math.max(30, previewActionRow.implicitHeight + 6) : 0
+                    visible: previewColumn.sourceAvailable || previewColumn.canEditPreview
+
+                    Row {
+                        id: previewActionRow
+                        anchors.right: parent.right
+                        anchors.rightMargin: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 6
+
+                        Q.Button {
+                            id: sourceToggleBtn
+                            objectName: "previewSourceToggle"
+                            visible: previewColumn.sourceAvailable
+                            enabled: !sourceEditor.active
+                            text: previewColumn.showingSource ? "Preview" : "Source"
+                            onClicked: previewLoader.toggleSource()
+                        }
+
+                        Q.Button {
+                            objectName: "previewEditButton"
+                            visible: previewColumn.canEditPreview
+                            enabled: !sourceEditor.active
+                            text: sourceEditor.active ? qsTr("Editing") : qsTr("Edit")
+                            Accessible.name: qsTr("Edit source inline")
+                            onClicked: {
+                                root.interactionStarted()
+                                sourceEditor.openForPath(previewColumn.previewFilePath)
+                            }
+                        }
+                    }
+                }
+
                 // Preview area
                 Item {
                     id: previewArea
                     width: parent.width
-                    height: parent.height - infoBar.height
+                    height: parent.height - infoBar.height - previewActionBar.height
 
                     // Directory listing
                     ListView {
@@ -1796,18 +1848,35 @@ FocusScope {
                         }
                     }
 
+                    HtmlPreviewLoader {
+                        id: htmlPreview
+                        anchors.fill: parent
+                        anchors.margins: 6
+                        html: root.visible && !previewColumn.showingSource && previewColumn.textPreview.htmlDocument
+                            ? previewColumn.textPreview.content : ""
+                        baseUrl: previewColumn.documentBaseUrl
+                        zoom: 1
+                        onNavigationKeyPressed: event => {
+                            if (config.keyEventMatches("focus_previous_column", event.key, event.modifiers)) {
+                                root.ensureCurrentColumnFocus()
+                                event.accepted = true
+                            }
+                        }
+                    }
+
                     // Text preview
                     Flickable {
                         id: textPreviewFlick
                         anchors.fill: parent
                         anchors.margins: 6
                         visible: previewColumn.isText && !previewColumn.isTable && !previewColumn.hasVisualPreview
-                            && !previewColumn.previewIsDir && !previewColumn.isPdf && !previewColumn.isArchive
+                            && !previewColumn.previewIsDir && !previewColumn.isPdf && !previewColumn.isArchive && !htmlPreview.ready
                         clip: true
                         interactive: true
                         boundsMovement: Flickable.StopAtBounds
                         boundsBehavior: Flickable.StopAtBounds
-                        contentWidth: previewColumn.isMarkdown ? markdownWidth : Math.max(width, textArea.implicitWidth)
+                        contentWidth: previewColumn.isRichDocument ? Math.max(markdownWidth, markdownGraphics.rightEdge)
+                            : Math.max(width, textArea.implicitWidth)
                         contentHeight: Math.max(height, textArea.implicitHeight)
 
                         // The width Markdown is laid out at, caught up once the
@@ -1825,10 +1894,11 @@ FocusScope {
 
                         TextEdit {
                             id: textArea
+                            objectName: "millerPreviewText"
                             readOnly: true
                             selectByMouse: true
-                            width: previewColumn.isMarkdown ? textPreviewFlick.markdownWidth : Math.max(implicitWidth, textPreviewFlick.width)
-                            baseUrl: previewColumn.markdownBaseUrl
+                            width: previewColumn.isRichDocument ? textPreviewFlick.markdownWidth : Math.max(implicitWidth, textPreviewFlick.width)
+                            baseUrl: previewColumn.documentBaseUrl
                             height: Math.max(implicitHeight, textPreviewFlick.height)
                             textFormat: previewColumn.textPreview.usesBat && previewColumn.textPreview.html !== ""
                                 ? TextEdit.RichText
@@ -1837,17 +1907,22 @@ FocusScope {
                                 ? previewColumn.textPreview.error
                                 : (previewColumn.textPreview.isBinary
                                     ? "This file looks binary and cannot be previewed as text."
-                                    : (previewColumn.textPreview.usesBat && previewColumn.textPreview.html !== ""
-                                        ? (previewColumn.isMarkdown
-                                            ? previewColumn.fitMarkdownImages(
-                                                  previewColumn.textPreview.html,
-                                                  textPreviewFlick.markdownWidth - 24)
+                                    : (previewColumn.textPreview.usesBat && previewColumn.textPreview.html !== "" && !htmlPreview.ready
+                                        ? (previewColumn.isRichDocument
+                                            ? markdownGraphics.preparedHtml
                                             : previewColumn.textPreview.html)
                                         : previewColumn.textPreview.content))
                             color: Theme.text
-                            wrapMode: previewColumn.isMarkdown ? TextEdit.WrapAtWordBoundaryOrAnywhere : TextEdit.NoWrap
-                            font.family: previewColumn.isMarkdown ? Qt.application.font.family : "monospace"
-                            font.pointSize: Theme.fontSmall - 1
+                            wrapMode: previewColumn.isRichDocument ? TextEdit.WrapAtWordBoundaryOrAnywhere : TextEdit.NoWrap
+                            font.family: previewColumn.isRichDocument ? Qt.application.font.family : "monospace"
+                            font.pointSize: Theme.fontSmall - 1 * (previewColumn.isRichDocument ? markdownGraphics.zoom : 1)
+
+                            MarkdownGraphics {
+                                id: markdownGraphics
+                                editor: textArea
+                                html: previewColumn.isRichDocument && !htmlPreview.ready ? previewColumn.textPreview.html : ""
+                                availableWidth: textPreviewFlick.markdownWidth - 24
+                            }
 
                             onCursorRectangleChanged: {
                                 var r = cursorRectangle
@@ -1886,6 +1961,7 @@ FocusScope {
                         anchors.bottom: parent.bottom
                         anchors.margins: 8
                         visible: textPreviewFlick.visible
+                            && !previewColumn.showingSource
                             && previewColumn.textPreview.error === ""
                             && !previewColumn.textPreview.isBinary
                             && !previewColumn.textPreview.usesBat
@@ -2092,6 +2168,27 @@ FocusScope {
                         text: "No selection"
                         color: Qt.rgba(Theme.subtext.r, Theme.subtext.g, Theme.subtext.b, 0.5)
                         font.pointSize: Theme.fontSmall
+                    }
+
+                    PreviewSourceEditor {
+                        id: sourceEditor
+                        objectName: "millerPreviewEditor"
+                        requesterId: "millerEdit_" + (root.objectName || "primary")
+                        anchors.fill: parent
+                        anchors.margins: 4
+                        z: 20
+                        zoomFactor: 1
+                        onSaved: savedPath => {
+                            if (savedPath === previewColumn.previewFilePath) {
+                                previewColumn.previewRevision += 1
+                                previewColumn.refreshPreview()
+                            }
+                        }
+                        onClosed: {
+                            if (previewColumn.previewFilePath !== "")
+                                previewColumn.refreshPreview()
+                            root.ensureCurrentColumnFocus()
+                        }
                     }
                 }
 

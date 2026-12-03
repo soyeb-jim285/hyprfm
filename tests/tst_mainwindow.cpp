@@ -13,7 +13,9 @@
 #include <QQmlContext>
 #include <QQuickItem>
 #include <QQuickStyle>
+#include <QQuickTextDocument>
 #include <QQuickWindow>
+#include <QTextDocument>
 #include <QScopeGuard>
 #include <QStyleHints>
 #include <algorithm>
@@ -2288,6 +2290,225 @@ private slots:
         statusBar->setProperty("diskTotal", -1.0);
         statusBar->setProperty("diskFree", -1.0);
         QTRY_VERIFY(!meter->isVisible());
+    }
+
+    void testPreviewSourceToggle_data()
+    {
+        QTest::addColumn<bool>("quick");
+        QTest::addColumn<QString>("extension");
+        QTest::addColumn<QByteArray>("source");
+        for (const bool quick : {false, true}) {
+            const QString prefix = quick ? "quick-" : "miller-";
+            QTest::newRow(qPrintable(prefix + "md")) << quick << QString("md") << QByteArray("# Heading\n");
+            QTest::newRow(qPrintable(prefix + "html")) << quick << QString("html") << QByteArray("<h1>Heading</h1>");
+            QTest::newRow(qPrintable(prefix + "svg")) << quick << QString("svg")
+                << QByteArray("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"30\" height=\"30\"><rect width=\"30\" height=\"30\"/></svg>");
+            QTest::newRow(qPrintable(prefix + "csv")) << quick << QString("csv") << QByteArray("Name,Value\none,1\n");
+            QTest::newRow(qPrintable(prefix + "tsv")) << quick << QString("tsv") << QByteArray("Name\tValue\none\t1\n");
+            QTest::newRow(qPrintable(prefix + "json")) << quick << QString("json") << QByteArray("{\"a\":1}");
+        }
+    }
+
+    void testPreviewSourceToggle()
+    {
+        QFETCH(bool, quick);
+        QFETCH(QString, extension);
+        QFETCH(QByteArray, source);
+        App app;
+        QFile file(app.home.filePath("preview." + extension));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(source), source.size());
+        file.close();
+
+        QVERIFY(app.load());
+        auto *tab = app.tabModel->activeTab();
+        tab->navigateTo(app.home.path());
+        tab->setViewMode("miller");
+        auto *base = app.engine.rootContext()->contextProperty("fsModel").value<QObject *>();
+        QTRY_COMPARE(base->property("rootPath").toString(), app.home.path());
+        QTRY_VERIFY(!base->property("isLoading").toBool());
+        if (quick) {
+            QVERIFY(QMetaObject::invokeMethod(app.window, "showQuickPreview", Q_ARG(QVariant, file.fileName())));
+        } else {
+            QVERIFY(QMetaObject::invokeMethod(app.window, "focusPathInPane", Q_ARG(QVariant, QString("primary")),
+                                              Q_ARG(QVariant, file.fileName()), Q_ARG(QVariant, true)));
+        }
+        auto *scope = quick ? app.window->property("quickPreview").value<QQuickItem *>() : app.item("millerPreviewColumn");
+        QVERIFY(scope);
+        QTRY_VERIFY(scope->property("sourceAvailable").toBool());
+        auto *toggle = App::findItem(scope, "previewSourceToggle");
+        QVERIFY(toggle);
+        QTRY_VERIFY(toggle->isVisible());
+
+        const char *renderedProperty = extension == "svg" ? "hasVisualPreview"
+            : (extension == "csv" || extension == "tsv") ? "isTable" : "isRichDocument";
+        if (extension != "json")
+            QTRY_VERIFY(scope->property(renderedProperty).toBool());
+
+        QVERIFY(QMetaObject::invokeMethod(toggle, "clicked"));
+        QTRY_VERIFY(scope->property("showingSource").toBool());
+        auto *text = App::findItem(scope, quick ? "quickPreviewText" : "millerPreviewText");
+        QVERIFY(text);
+        QTRY_VERIFY(text->isVisible());
+        auto *document = text->property("textDocument").value<QQuickTextDocument *>();
+        QVERIFY(document);
+        QTRY_COMPARE(document->textDocument()->toPlainText(), QString::fromUtf8(source));
+        QVERIFY(!scope->property(renderedProperty).toBool());
+
+        QVERIFY(QMetaObject::invokeMethod(toggle, "clicked"));
+        QTRY_VERIFY(!scope->property("showingSource").toBool());
+        if (extension != "json")
+            QTRY_VERIFY(scope->property(renderedProperty).toBool());
+    }
+
+    void testQuickPreviewInlineSourceEdit()
+    {
+        App app;
+        const QString mdPath = app.home.path() + QStringLiteral("/notes.md");
+        const QString svgPath = app.home.path() + QStringLiteral("/diagram.svg");
+        {
+            QFile f(mdPath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("# Initial\n");
+        }
+        {
+            QFile f(svgPath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\"><rect width=\"10\" height=\"10\"/></svg>\n");
+        }
+        QVERIFY(app.load());
+        auto *tab = app.tabModel->activeTab();
+        tab->navigateTo(app.home.path());
+        auto *baseModel = app.engine.rootContext()->contextProperty("fsModel").value<QObject *>();
+        QTRY_COMPARE(baseModel->property("rootPath").toString(), app.home.path());
+        QTRY_VERIFY(!baseModel->property("isLoading").toBool());
+
+        auto clickButton = [&](QQuickItem *btn) {
+            QTRY_VERIFY(btn && btn->isVisible() && btn->isEnabled() && btn->width() > 0 && btn->height() > 0);
+            QTest::qWait(50);
+            QTest::mouseClick(app.window, Qt::LeftButton, {}, app.center(btn));
+        };
+
+        // Edit Markdown file via QuickPreview inline editor and save with Ctrl+S.
+        QVERIFY(QMetaObject::invokeMethod(app.window, "showQuickPreview", Q_ARG(QVariant, mdPath)));
+        QQuickItem *quickPreview = app.window->property("quickPreview").value<QQuickItem *>();
+        QTRY_VERIFY(quickPreview);
+        QQuickItem *editBtn = App::findItem(quickPreview, QStringLiteral("previewEditButton"));
+        clickButton(editBtn);
+
+        QQuickItem *editor = app.item(QStringLiteral("quickPreviewEditor"));
+        QTRY_VERIFY(editor && editor->property("active").toBool());
+        QTRY_VERIFY(editor->property("editableLoaded").toBool());
+        QCOMPARE(app.window->property("editingPreviewSource").toBool(), true);
+        QQuickItem *textArea = App::findItem(editor, QStringLiteral("previewEditorText"));
+        QVERIFY(textArea);
+        QTRY_COMPARE(textArea->property("text").toString(), QStringLiteral("# Initial\n"));
+        textArea->forceActiveFocus();
+        QTRY_VERIFY(textArea->hasActiveFocus());
+
+        QTest::keyClick(app.window, Qt::Key_A);
+        QTRY_VERIFY(editor->property("dirty").toBool());
+        QQuickItem *badge = App::findItem(editor, QStringLiteral("previewEditorModifiedBadge"));
+        QVERIFY(badge && badge->isVisible());
+
+        QTest::keyClick(app.window, Qt::Key_S, Qt::ControlModifier);
+        QTRY_VERIFY(!editor->property("saving").toBool() && !editor->property("dirty").toBool());
+        {
+            QFile f(mdPath);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QByteArray saved = f.readAll();
+            QVERIFY2(saved.contains('a') || saved.contains('A'), saved.constData());
+        }
+        const QByteArray savedBytes = [&]() {
+            QFile f(mdPath);
+            if (!f.open(QIODevice::ReadOnly))
+                return QByteArray();
+            return f.readAll();
+        }();
+
+        // Unsaved draft prompts on Escape; Discard closes editor without writing draft.
+        QTest::keyClick(app.window, Qt::Key_Z);
+        QTRY_VERIFY(editor->property("dirty").toBool());
+        QTest::keyClick(app.window, Qt::Key_Escape);
+        QQuickItem *unsavedBar = App::findItem(editor, QStringLiteral("previewEditorUnsavedBar"));
+        QTRY_VERIFY(unsavedBar && unsavedBar->isVisible());
+        QVERIFY(editor->property("active").toBool());
+        QQuickItem *discardBtn = App::findItem(editor, QStringLiteral("previewEditorConfirmDiscard"));
+        clickButton(discardBtn);
+        QTRY_VERIFY(!editor->property("active").toBool());
+        {
+            QFile f(mdPath);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QCOMPARE(f.readAll(), savedBytes);
+        }
+
+        // SVG is also inline-editable in QuickPreview.
+        QVERIFY(QMetaObject::invokeMethod(app.window, "showQuickPreview", Q_ARG(QVariant, svgPath)));
+        clickButton(editBtn);
+        QTRY_VERIFY(editor->property("editableLoaded").toBool());
+        QVERIFY(textArea->property("text").toString().contains(QStringLiteral("<svg")));
+        QQuickItem *doneBtn = App::findItem(editor, QStringLiteral("previewEditorDone"));
+        clickButton(doneBtn);
+        QTRY_VERIFY(!editor->property("active").toBool());
+    }
+
+    void testMillerPreviewInlineSourceEdit()
+    {
+        App app;
+        const QString jsonPath = app.home.path() + QStringLiteral("/data.json");
+        {
+            QFile f(jsonPath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("{\"k\":1}\n");
+        }
+        QVERIFY(app.load());
+        auto *tab = app.tabModel->activeTab();
+        tab->setViewMode(QStringLiteral("miller"));
+        tab->navigateTo(app.home.path());
+        auto *baseModel = app.engine.rootContext()->contextProperty("fsModel").value<QObject *>();
+        QTRY_COMPARE(baseModel->property("rootPath").toString(), app.home.path());
+        QTRY_VERIFY(!baseModel->property("isLoading").toBool());
+
+        auto clickButton = [&](QQuickItem *btn) {
+            QTRY_VERIFY(btn && btn->isVisible() && btn->isEnabled() && btn->width() > 0 && btn->height() > 0);
+            QTest::qWait(50);
+            QTest::mouseClick(app.window, Qt::LeftButton, {}, app.center(btn));
+        };
+
+        QVERIFY(QMetaObject::invokeMethod(app.window, "focusPathInPane",
+                                          Q_ARG(QVariant, QStringLiteral("primary")),
+                                          Q_ARG(QVariant, jsonPath), Q_ARG(QVariant, true)));
+        QQuickItem *previewCol = app.item(QStringLiteral("millerPreviewColumn"));
+        QTRY_VERIFY(previewCol);
+        QQuickItem *editBtn = App::findItem(previewCol, QStringLiteral("previewEditButton"));
+        clickButton(editBtn);
+
+        QQuickItem *editor = app.item(QStringLiteral("millerPreviewEditor"));
+        QTRY_VERIFY(editor && editor->property("active").toBool());
+        QTRY_VERIFY(editor->property("editableLoaded").toBool());
+        QCOMPARE(app.window->property("editingPreviewSource").toBool(), true);
+
+        QQuickItem *textArea = App::findItem(editor, QStringLiteral("previewEditorText"));
+        QVERIFY(textArea);
+        textArea->forceActiveFocus();
+        QTRY_VERIFY(textArea->hasActiveFocus());
+
+        // Typing and Backspace must edit text without navigating back or away.
+        QTest::keyClick(app.window, Qt::Key_Slash);
+        QTest::keyClick(app.window, Qt::Key_X);
+        QTest::keyClick(app.window, Qt::Key_Backspace);
+        QTRY_VERIFY(editor->property("dirty").toBool());
+        QCOMPARE(baseModel->property("rootPath").toString(), app.home.path());
+        QVERIFY(textArea->property("text").toString().contains(QStringLiteral("/")));
+
+        QQuickItem *saveBtn = App::findItem(editor, QStringLiteral("previewEditorSave"));
+        clickButton(saveBtn);
+        QTRY_VERIFY(!editor->property("saving").toBool() && !editor->property("dirty").toBool());
+
+        QQuickItem *doneBtn = App::findItem(editor, QStringLiteral("previewEditorDone"));
+        clickButton(doneBtn);
+        QTRY_VERIFY(!editor->property("active").toBool());
+        QCOMPARE(app.window->property("editingPreviewSource").toBool(), false);
     }
 };
 
