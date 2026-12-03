@@ -69,6 +69,37 @@ Item {
         return detailedViewItem
     }
 
+    property var pendingSelection: null
+    onCurrentPathChanged: {
+        if (pendingSelection && pendingSelection.destination !== currentPath)
+            pendingSelection = null
+    }
+    function restoreSelection(paths, cursorPath, destination) {
+        pendingSelection = {paths: paths, cursor: cursorPath, destination: destination}
+        Qt.callLater(applyPendingSelection)
+    }
+    function applyPendingSelection() {
+        const pending = pendingSelection
+        const view = activeView()
+        if (!pending || !view || !fileModel || fileModel.isLoading) return
+        if (fileModel.rootPath !== undefined && fileModel.rootPath !== pending.destination) return
+        if (view.rowForPath && view.restoreSelection) {
+            var indices = []
+            for (var i = 0; i < pending.paths.length; ++i) {
+                const row = view.rowForPath(pending.paths[i])
+                if (row >= 0) indices.push(row)
+            }
+            view.restoreSelection(indices, view.rowForPath(pending.cursor))
+        }
+        pendingSelection = null
+    }
+    Connections {
+        target: root.fileModel
+        ignoreUnknownSignals: true
+        function onModelReset() { Qt.callLater(root.applyPendingSelection) }
+        function onIsLoadingChanged() { Qt.callLater(root.applyPendingSelection) }
+    }
+
     function selectAll() {
         const view = activeView()
         if (view)

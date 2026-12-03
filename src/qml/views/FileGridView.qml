@@ -462,6 +462,13 @@ GridView {
         return true
     }
 
+    function restoreSelection(indices, cursor) {
+        selectedIndices = indices
+        cursorIndex = cursor
+        lastSelectedIndex = indices.length ? indices[0] : -1
+        if (cursor >= 0) positionViewAtIndex(cursor, GridView.Contain)
+    }
+
     function selectAll() {
         var all = []
         for (var i = 0; i < count; i++) all.push(i)

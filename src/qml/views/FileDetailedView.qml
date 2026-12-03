@@ -376,6 +376,13 @@ FocusScope {
         return true
     }
 
+    function restoreSelection(indices, cursor) {
+        selectedIndices = indices
+        cursorIndex = cursor
+        lastSelectedIndex = indices.length ? indices[0] : -1
+        if (cursor >= 0) listView.positionViewAtIndex(cursor, ListView.Contain)
+    }
+
     function selectAll() {
         var all = []
         for (var i = 0; i < listView.count; i++) all.push(i)
