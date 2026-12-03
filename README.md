@@ -76,7 +76,7 @@ HyprFM is a Qt6/QML file manager designed to feel native on Hyprland: lightweigh
 - **Miller columns** (`Ctrl+2`): parent · current · live preview, the macOS Finder favorite
 - **Image and video thumbnails** in detailed and Miller views
 - **Quick preview** (`Space`): full-screen overlay for images, video (poster frame), PDFs, text, Markdown and HTML, with a metadata sidebar
-- **Source view** switches between the rendered preview and literal source for Markdown, HTML, SVG, CSV, TSV and JSON in both preview panes.
+- **Source view & inline editing** switches between the rendered preview and literal source for Markdown, HTML, SVG, CSV, TSV and JSON, and lets you edit local text and source files directly in both quick preview and the Miller preview pane (`Edit`, `Ctrl+S` to save, `Esc` to close with an unsaved-changes prompt).
 - **Split pane** (`F3`): work in two directories side by side
 - **Built-in terminal** (`F4`): a shell under the file view, on Ghostty's terminal core (libghostty-vt), with mouse selection, `Ctrl+Shift+C`/`Ctrl+Shift+V`, and mouse support for programs like htop and vim
 

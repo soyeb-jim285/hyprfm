@@ -1959,6 +1959,92 @@ private slots:
         QVERIFY(segments.at(0).toMap().value("label").toString() != QStringLiteral("Home"));
         QCOMPARE(segments.last().toMap().value("fullPath").toString(), home + "-backup");
     }
+
+    void testSaveTextFile()
+    {
+        TestDir dir;
+        const QString script = dir.createFile("run.sh", "#!/bin/sh\necho hi\n");
+        const QFileDevice::Permissions execPerms =
+            QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner
+            | QFileDevice::ReadGroup | QFileDevice::ExeGroup
+            | QFileDevice::ReadOther | QFileDevice::ExeOther;
+        QVERIFY(QFile::setPermissions(script, execPerms));
+        const QFileDevice::Permissions expectedPerms = QFileInfo(script).permissions();
+        const qint64 mtime = QFileInfo(script).lastModified().toMSecsSinceEpoch();
+
+        FileOperations ops;
+        QSignalSpy savedSpy(&ops, &FileOperations::textFileSaved);
+        QSignalSpy changedSpy(&ops, &FileOperations::pathsChanged);
+        QSignalSpy finishedSpy(&ops, &FileOperations::operationFinished);
+
+        // 1. Atomic write preserves executable permissions and does not emit operationFinished.
+        const int op1 = ops.saveTextFile(script, QStringLiteral("#!/bin/sh\necho updated\n"), mtime);
+        QVERIFY(op1 >= 0);
+        QTRY_COMPARE_WITH_TIMEOUT(savedSpy.count(), 1, 5000);
+        QCOMPARE(savedSpy.at(0).at(0).toInt(), op1);
+        QCOMPARE(savedSpy.at(0).at(2).toBool(), true);
+        QCOMPARE(finishedSpy.count(), 0);
+        QVERIFY(!changedSpy.isEmpty());
+        QCOMPARE(QFileInfo(script).permissions(), expectedPerms);
+        {
+            QFile f(script);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QCOMPARE(f.readAll(), QByteArray("#!/bin/sh\necho updated\n"));
+        }
+
+        // 2. Mtime conflict rejects with "conflict:" prefix, force overwrite (-1) succeeds.
+        savedSpy.clear();
+        const int opConflict = ops.saveTextFile(script, QStringLiteral("clobber\n"), mtime - 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(savedSpy.count(), 1, 5000);
+        QCOMPARE(savedSpy.at(0).at(0).toInt(), opConflict);
+        QCOMPARE(savedSpy.at(0).at(2).toBool(), false);
+        QVERIFY(savedSpy.at(0).at(3).toString().startsWith(QStringLiteral("conflict:")));
+        {
+            QFile f(script);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QCOMPARE(f.readAll(), QByteArray("#!/bin/sh\necho updated\n"));
+        }
+
+        savedSpy.clear();
+        ops.saveTextFile(script, QStringLiteral("forced\n"), -1);
+        QTRY_COMPARE_WITH_TIMEOUT(savedSpy.count(), 1, 5000);
+        QCOMPARE(savedSpy.at(0).at(2).toBool(), true);
+
+        // 3. Preserves symlink while updating target contents.
+        const QString target = dir.createFile("real.txt", "before");
+        const QString linkPath = dir.path() + "/link.txt";
+        QVERIFY(QFile::link(target, linkPath));
+        savedSpy.clear();
+        ops.saveTextFile(linkPath, QStringLiteral("after"), -1);
+        QTRY_COMPARE_WITH_TIMEOUT(savedSpy.count(), 1, 5000);
+        QCOMPARE(savedSpy.at(0).at(2).toBool(), true);
+        QVERIFY(QFileInfo(linkPath).isSymLink());
+        {
+            QFile f(target);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QCOMPARE(f.readAll(), QByteArray("after"));
+        }
+
+        // 4. Preserves UTF-8 BOM + CRLF.
+        const QString bomFile = dir.createFile("bom.txt", "");
+        savedSpy.clear();
+        ops.saveTextFile(bomFile, QStringLiteral("a\nb\n"), -1,
+                         QStringLiteral("utf-8-bom"), QStringLiteral("crlf"));
+        QTRY_COMPARE_WITH_TIMEOUT(savedSpy.count(), 1, 5000);
+        QCOMPARE(savedSpy.at(0).at(2).toBool(), true);
+        {
+            QFile f(bomFile);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QCOMPARE(f.readAll(), QByteArray("\xEF\xBB\xBF") + QByteArray("a\r\nb\r\n"));
+        }
+
+        // 5. Rejects virtual URI paths.
+        savedSpy.clear();
+        ops.saveTextFile(QStringLiteral("trash:///x.txt"), QStringLiteral("nope"));
+        QTRY_COMPARE_WITH_TIMEOUT(savedSpy.count(), 1, 5000);
+        QCOMPARE(savedSpy.at(0).at(2).toBool(), false);
+        QCOMPARE(finishedSpy.count(), 0);
+    }
 };
 
 QTEST_MAIN(TestFileOperations)

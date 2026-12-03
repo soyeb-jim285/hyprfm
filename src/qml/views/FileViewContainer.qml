@@ -28,6 +28,9 @@ Item {
     readonly property var gridViewItem: gridLoader.item
     readonly property var detailedViewItem: detailedLoader.item
     readonly property var millerViewItem: millerLoader.item
+    readonly property bool editingPreview: root.viewMode === "miller"
+        && !!root.millerViewItem && root.millerViewItem.editingPreview
+    readonly property bool hasUnsavedPreviewEdit: !!root.millerViewItem && root.millerViewItem.hasUnsavedPreviewEdit
 
     function clamp(value, lo, hi) {
         return Math.max(lo, Math.min(hi, value))

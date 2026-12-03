@@ -9,6 +9,8 @@ FocusScope {
     Accessible.name: "Miller columns view"
 
     property var fileModel: null
+    readonly property alias editingPreview: sourceEditor.active
+    readonly property alias hasUnsavedPreviewEdit: sourceEditor.hasUnsavedChanges
     // Only the search proxy has a searchQuery; other models read undefined.
     readonly property string highlightQuery:
         fileModel && fileModel.searchQuery !== undefined ? fileModel.searchQuery : ""
@@ -170,6 +172,7 @@ FocusScope {
     }
 
     function ensureCurrentColumnFocus() {
+        if (!root.visible || !root.fileModel || sourceEditor.active) return
         currentColumn.forceActiveFocus()
         if (currentColumn.cursorIndex >= 0) {
             currentColumn.positionViewAtIndex(currentColumn.cursorIndex, ListView.Contain)
@@ -734,6 +737,10 @@ FocusScope {
                 focusScheduled = true
                 Qt.callLater(function() {
                     focusScheduled = false
+                    if (sourceEditor.active) {
+                        autoSelectFirst = false
+                        return
+                    }
                     if (pendingFocusPath !== "") {
                         focusPath(pendingFocusPath, pendingFocusReveal)
                     } else if (autoSelectFirst && count > 0) {
@@ -1301,6 +1308,7 @@ FocusScope {
             property string metadataHint: ""
             property int pdfPageIndex: 0
             property real pdfWheelAccumulator: 0
+            property int previewRevision: 0
 
             readonly property string _mime: fileProps.mimeType || ""
             readonly property bool isRemoteUri: previewFilePath !== "" && fileOps.isRemotePath(previewFilePath)
@@ -1317,7 +1325,10 @@ FocusScope {
             readonly property bool hasVisualPreview: !showingSource && (isImage || (isVideo && videoPreviewAvailable))
             readonly property string visualSource: {
                 if (!hasVisualPreview || previewFilePath === "") return ""
-                if (isVideo || isTrashUri || isSvg) return "image://thumbnail/" + encodeURIComponent(previewFilePath)
+                if (isSvg)
+                    return "image://thumbnail/" + encodeURIComponent(previewFilePath)
+                        + (previewColumn.previewRevision > 0 ? "?rev=" + previewColumn.previewRevision : "")
+                if (isVideo || isTrashUri) return "image://thumbnail/" + encodeURIComponent(previewFilePath)
                 return "file://" + previewFilePath
             }
             readonly property string pdfImageSource: {
@@ -1367,6 +1378,12 @@ FocusScope {
                                "patch", "cmake", "qml", "mk", "desktop"]
                 return textExt.indexOf(ext) >= 0
             }
+
+            readonly property bool canEditPreview: root.visible
+                && previewFilePath !== "" && !previewIsDir && !isRemoteUri && !isTrashUri
+                && !isPdf && !isVideo && !isAudio && !isArchive && !isFont
+                && (!isImage || isSvg)
+                && (isSvg || (isText && !previewColumn.textPreview.isBinary && previewColumn.textPreview.error === ""))
 
             // Only rendered documents use proportional text and wrap to the pane.
             readonly property bool isRichDocument: previewColumn.textPreview.markdown === true
@@ -1483,6 +1500,9 @@ FocusScope {
             }
 
             onPreviewFilePathChanged: {
+                previewRevision = 0
+                if (sourceEditor.active && sourceEditor.filePath !== previewFilePath && !sourceEditor.hasUnsavedChanges)
+                    sourceEditor.closeImmediately(null)
                 pdfHoldSource = ""
                 pdfPageIndex = 0
                 pdfWheelAccumulator = 0
@@ -1496,17 +1516,37 @@ FocusScope {
                 Item {
                     id: previewActionBar
                     width: parent.width
-                    height: previewColumn.sourceAvailable ? Math.max(30, sourceToggleBtn.implicitHeight + 6) : 0
-                    visible: previewColumn.sourceAvailable
+                    height: (previewColumn.sourceAvailable || previewColumn.canEditPreview)
+                        ? Math.max(30, previewActionRow.implicitHeight + 6) : 0
+                    visible: previewColumn.sourceAvailable || previewColumn.canEditPreview
 
-                    Q.Button {
-                        id: sourceToggleBtn
-                        objectName: "previewSourceToggle"
+                    Row {
+                        id: previewActionRow
                         anchors.right: parent.right
                         anchors.rightMargin: 6
                         anchors.verticalCenter: parent.verticalCenter
-                        text: previewColumn.showingSource ? "Preview" : "Source"
-                        onClicked: previewLoader.toggleSource()
+                        spacing: 6
+
+                        Q.Button {
+                            id: sourceToggleBtn
+                            objectName: "previewSourceToggle"
+                            visible: previewColumn.sourceAvailable
+                            enabled: !sourceEditor.active
+                            text: previewColumn.showingSource ? "Preview" : "Source"
+                            onClicked: previewLoader.toggleSource()
+                        }
+
+                        Q.Button {
+                            objectName: "previewEditButton"
+                            visible: previewColumn.canEditPreview
+                            enabled: !sourceEditor.active
+                            text: sourceEditor.active ? qsTr("Editing") : qsTr("Edit")
+                            Accessible.name: qsTr("Edit source inline")
+                            onClicked: {
+                                root.interactionStarted()
+                                sourceEditor.openForPath(previewColumn.previewFilePath)
+                            }
+                        }
                     }
                 }
 
@@ -2128,6 +2168,27 @@ FocusScope {
                         text: "No selection"
                         color: Qt.rgba(Theme.subtext.r, Theme.subtext.g, Theme.subtext.b, 0.5)
                         font.pointSize: Theme.fontSmall
+                    }
+
+                    PreviewSourceEditor {
+                        id: sourceEditor
+                        objectName: "millerPreviewEditor"
+                        requesterId: "millerEdit_" + (root.objectName || "primary")
+                        anchors.fill: parent
+                        anchors.margins: 4
+                        z: 20
+                        zoomFactor: 1
+                        onSaved: savedPath => {
+                            if (savedPath === previewColumn.previewFilePath) {
+                                previewColumn.previewRevision += 1
+                                previewColumn.refreshPreview()
+                            }
+                        }
+                        onClosed: {
+                            if (previewColumn.previewFilePath !== "")
+                                previewColumn.refreshPreview()
+                            root.ensureCurrentColumnFocus()
+                        }
                     }
                 }
 

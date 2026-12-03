@@ -956,6 +956,102 @@ private slots:
         const QString dark = renderMarkdownPreview(QStringLiteral("> [!TIP]\n> Use a jig.\n"), false, QString());
         QVERIFY(dark.contains(QStringLiteral("<span style=\"color:#3fb950\">Tip</span>")));
     }
+
+    void testLoadEditableText()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        // 1. Full file (> 400 lines) is returned untruncated.
+        const QString longFile = dir.filePath(QStringLiteral("long.txt"));
+        QStringList manyLines;
+        for (int i = 0; i < 450; ++i)
+            manyLines << QStringLiteral("line_%1").arg(i);
+        {
+            QFile f(longFile);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(manyLines.join(QLatin1Char('\n')).toUtf8());
+        }
+        PreviewService service;
+        const QVariantMap longPreview = service.loadTextPreview(longFile);
+        QCOMPARE(longPreview.value(QStringLiteral("truncated")).toBool(), true);
+        const QVariantMap longEditable = service.loadEditableText(longFile);
+        QCOMPARE(longEditable.value(QStringLiteral("editable")).toBool(), true);
+        QCOMPARE(longEditable.value(QStringLiteral("encoding")).toString(), QStringLiteral("utf-8"));
+        QCOMPARE(longEditable.value(QStringLiteral("lineEnding")).toString(), QStringLiteral("lf"));
+        QVERIFY(longEditable.value(QStringLiteral("text")).toString().contains(QStringLiteral("line_449")));
+
+        // 2. UTF-8 BOM + CRLF detection.
+        const QString bomCrlfFile = dir.filePath(QStringLiteral("bom.txt"));
+        {
+            QFile f(bomCrlfFile);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray("\xEF\xBB\xBF") + QByteArray("alpha\r\nbeta\r\n"));
+        }
+        const QVariantMap bomRes = service.loadEditableText(bomCrlfFile);
+        QCOMPARE(bomRes.value(QStringLiteral("editable")).toBool(), true);
+        QCOMPARE(bomRes.value(QStringLiteral("encoding")).toString(), QStringLiteral("utf-8-bom"));
+        QCOMPARE(bomRes.value(QStringLiteral("lineEnding")).toString(), QStringLiteral("crlf"));
+        QCOMPARE(bomRes.value(QStringLiteral("text")).toString(), QStringLiteral("alpha\nbeta\n"));
+
+        // 3. UTF-16LE BOM before binary check.
+        const QString utf16File = dir.filePath(QStringLiteral("u16.txt"));
+        {
+            QFile f(utf16File);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QByteArray bytes("\xFF\xFE", 2);
+            const char16_t str[] = u"hi\r\n";
+            bytes.append(reinterpret_cast<const char *>(str), 4 * sizeof(char16_t));
+            f.write(bytes);
+        }
+        const QVariantMap u16Res = service.loadEditableText(utf16File);
+        QCOMPARE(u16Res.value(QStringLiteral("editable")).toBool(), true);
+        QCOMPARE(u16Res.value(QStringLiteral("encoding")).toString(), QStringLiteral("utf-16le"));
+        QCOMPARE(u16Res.value(QStringLiteral("lineEnding")).toString(), QStringLiteral("crlf"));
+        QCOMPARE(u16Res.value(QStringLiteral("text")).toString(), QStringLiteral("hi\n"));
+
+        // 4. Rejections: binary, read-only, oversized, URI, directory.
+        const QString binFile = dir.filePath(QStringLiteral("bin.dat"));
+        {
+            QFile f(binFile);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR", 16));
+        }
+        const QVariantMap binRes = service.loadEditableText(binFile);
+        QCOMPARE(binRes.value(QStringLiteral("editable")).toBool(), false);
+        QCOMPARE(binRes.value(QStringLiteral("isBinary")).toBool(), true);
+
+        const QString roFile = dir.filePath(QStringLiteral("ro.txt"));
+        {
+            QFile f(roFile);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("readonly");
+        }
+        QVERIFY(QFile::setPermissions(roFile, QFileDevice::ReadOwner | QFileDevice::ReadGroup | QFileDevice::ReadOther));
+        const QVariantMap roRes = service.loadEditableText(roFile);
+        QCOMPARE(roRes.value(QStringLiteral("editable")).toBool(), false);
+        QCOMPARE(roRes.value(QStringLiteral("readOnly")).toBool(), true);
+
+        const QVariantMap bigRes = service.loadEditableText(longFile, 32);
+        QCOMPARE(bigRes.value(QStringLiteral("editable")).toBool(), false);
+        QCOMPARE(bigRes.value(QStringLiteral("tooLarge")).toBool(), true);
+
+        QCOMPARE(service.loadEditableText(QStringLiteral("trash:///note.txt")).value(QStringLiteral("editable")).toBool(), false);
+        QCOMPARE(service.loadEditableText(dir.path()).value(QStringLiteral("editable")).toBool(), false);
+
+        // 5. Async delivery and cancellation.
+        QSignalSpy readySpy(&service, &PreviewService::editableTextReady);
+        service.requestEditableText(QStringLiteral("req1"), longFile);
+        QTRY_COMPARE_WITH_TIMEOUT(readySpy.count(), 1, 5000);
+        QCOMPARE(readySpy.at(0).at(0).toString(), QStringLiteral("req1"));
+        QCOMPARE(readySpy.at(0).at(2).toMap().value(QStringLiteral("editable")).toBool(), true);
+
+        readySpy.clear();
+        service.requestEditableText(QStringLiteral("reqCancel"), longFile);
+        service.cancelEditableText(QStringLiteral("reqCancel"));
+        QTest::qWait(200);
+        QCOMPARE(readySpy.count(), 0);
+    }
 };
 
 QTEST_MAIN(TestPreviewService)

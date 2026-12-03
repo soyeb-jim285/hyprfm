@@ -131,6 +131,7 @@ list(APPEND hyprfm_qml_module_args
         qml/components/MarkdownGraphics.qml
         qml/components/HtmlPreviewLoader.qml
         qml/components/PreviewLoader.qml
+        qml/components/PreviewSourceEditor.qml
         qml/components/QuickPreview.qml
         qml/components/CsvTable.qml
         qml/components/Toast.qml

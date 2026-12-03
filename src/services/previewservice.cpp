@@ -16,8 +16,12 @@
 #include <QRegularExpression>
 #include <QRawFont>
 #include <QStandardPaths>
+#include <QStringDecoder>
 #include <QThreadPool>
 #include <QUrl>
+#ifdef Q_OS_LINUX
+#include <sys/stat.h>
+#endif
 
 namespace {
 
@@ -580,6 +584,176 @@ void PreviewService::requestPreview(const QString &requester, const QString &pat
             emit previewReady(requester, path, data);
         }, Qt::QueuedConnection);
     });
+}
+
+void PreviewService::cancelEditableText(const QString &requester)
+{
+    bumpGeneration(QStringLiteral("__edit__:") + requester);
+}
+
+void PreviewService::requestEditableText(const QString &requester, const QString &path, int maxBytes)
+{
+    const QString key = QStringLiteral("__edit__:") + requester;
+    const quint64 generation = bumpGeneration(key);
+
+    if (path.isEmpty()) {
+        emit editableTextReady(requester, path, loadEditableText(path, maxBytes));
+        return;
+    }
+
+    m_pool->start([this, requester, key, path, maxBytes, generation]() {
+        if (!isCurrent(key, generation))
+            return;
+        const QVariantMap data = loadEditableText(path, maxBytes);
+        if (!isCurrent(key, generation))
+            return;
+
+        QMetaObject::invokeMethod(this, [this, requester, key, path, data, generation]() {
+            if (!isCurrent(key, generation))
+                return;
+            emit editableTextReady(requester, path, data);
+        }, Qt::QueuedConnection);
+    });
+}
+
+QVariantMap PreviewService::loadEditableText(const QString &path, int maxBytes) const
+{
+    QVariantMap result{
+        {QStringLiteral("editable"), false},
+        {QStringLiteral("text"), QString()},
+        {QStringLiteral("encoding"), QStringLiteral("utf-8")},
+        {QStringLiteral("lineEnding"), QStringLiteral("lf")},
+        {QStringLiteral("mtimeMs"), qint64(-1)},
+        {QStringLiteral("size"), qint64(0)},
+        {QStringLiteral("readOnly"), false},
+        {QStringLiteral("tooLarge"), false},
+        {QStringLiteral("isBinary"), false},
+        {QStringLiteral("error"), QString()},
+    };
+
+    if (path.isEmpty()) {
+        result[QStringLiteral("error")] = QStringLiteral("No file selected");
+        return result;
+    }
+    if (path.contains(QLatin1String("://")) || !QDir::isAbsolutePath(path)) {
+        result[QStringLiteral("error")] = QStringLiteral("Only local files can be edited inline");
+        return result;
+    }
+
+    const QFileInfo info(path);
+    if (!info.exists()) {
+        result[QStringLiteral("error")] = QStringLiteral("File no longer exists");
+        return result;
+    }
+#ifdef Q_OS_LINUX
+    struct stat st{};
+    if (::stat(QFile::encodeName(path).constData(), &st) != 0 || !S_ISREG(st.st_mode)) {
+        result[QStringLiteral("error")] = QStringLiteral("Only regular files can be edited inline");
+        return result;
+    }
+#else
+    if (!info.isFile()) {
+        result[QStringLiteral("error")] = QStringLiteral("Only regular files can be edited inline");
+        return result;
+    }
+#endif
+    if (!info.isFile()) {
+        result[QStringLiteral("error")] = QStringLiteral("Only regular files can be edited inline");
+        return result;
+    }
+    if (!info.isWritable()) {
+        result[QStringLiteral("readOnly")] = true;
+        result[QStringLiteral("error")] = QStringLiteral("File is read-only");
+        return result;
+    }
+    if (maxBytes <= 0 || info.size() > maxBytes) {
+        result[QStringLiteral("tooLarge")] = true;
+        result[QStringLiteral("size")] = info.size();
+        result[QStringLiteral("error")] = QStringLiteral("File is too large for inline editing (limit 2 MiB)");
+        return result;
+    }
+
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        result[QStringLiteral("error")] = file.errorString();
+        return result;
+    }
+    const QByteArray raw = file.read(qint64(maxBytes) + 1);
+    if (raw.size() > maxBytes) {
+        result[QStringLiteral("tooLarge")] = true;
+        result[QStringLiteral("size")] = raw.size();
+        result[QStringLiteral("error")] = QStringLiteral("File is too large for inline editing (limit 2 MiB)");
+        return result;
+    }
+
+    QString encoding = QStringLiteral("utf-8");
+    QString decoded;
+    if (raw.startsWith("\xEF\xBB\xBF")) {
+        const QByteArray payload = raw.mid(3);
+        if (looksBinary(payload)) {
+            result[QStringLiteral("isBinary")] = true;
+            result[QStringLiteral("error")] = QStringLiteral("Binary files cannot be edited inline");
+            return result;
+        }
+        QStringDecoder dec(QStringDecoder::Utf8);
+        const QString attempt = dec.decode(payload);
+        if (!dec.hasError()) {
+            encoding = QStringLiteral("utf-8-bom");
+            decoded = attempt;
+        } else {
+            encoding = QStringLiteral("latin-1");
+            decoded = QString::fromLatin1(raw);
+        }
+    } else if (raw.startsWith("\xFF\xFE") && (raw.size() % 2 == 0)) {
+        const QByteArray payload = raw.mid(2);
+        QStringDecoder dec(QStringDecoder::Utf16LE);
+        decoded = dec.decode(payload);
+        if (dec.hasError() || decoded.contains(QChar(0))) {
+            result[QStringLiteral("isBinary")] = true;
+            result[QStringLiteral("error")] = QStringLiteral("Binary files cannot be edited inline");
+            return result;
+        }
+        encoding = QStringLiteral("utf-16le");
+    } else if (raw.startsWith("\xFE\xFF") && (raw.size() % 2 == 0)) {
+        const QByteArray payload = raw.mid(2);
+        QStringDecoder dec(QStringDecoder::Utf16BE);
+        decoded = dec.decode(payload);
+        if (dec.hasError() || decoded.contains(QChar(0))) {
+            result[QStringLiteral("isBinary")] = true;
+            result[QStringLiteral("error")] = QStringLiteral("Binary files cannot be edited inline");
+            return result;
+        }
+        encoding = QStringLiteral("utf-16be");
+    } else {
+        if (looksBinary(raw)) {
+            result[QStringLiteral("isBinary")] = true;
+            result[QStringLiteral("error")] = QStringLiteral("Binary files cannot be edited inline");
+            return result;
+        }
+        QStringDecoder dec(QStringDecoder::Utf8);
+        decoded = dec.decode(raw);
+        if (dec.hasError()
+            || (decoded.contains(QChar::ReplacementCharacter) && !raw.contains("\xEF\xBF\xBD"))) {
+            encoding = QStringLiteral("latin-1");
+            decoded = QString::fromLatin1(raw);
+        }
+    }
+
+    const qsizetype crlfCount = decoded.count(QLatin1String("\r\n"));
+    const qsizetype totalLf = decoded.count(u'\n');
+    const qsizetype lfOnlyCount = totalLf - crlfCount;
+    const QString lineEnding = (crlfCount > 0 && crlfCount >= lfOnlyCount)
+        ? QStringLiteral("crlf")
+        : QStringLiteral("lf");
+    decoded.replace(QLatin1String("\r\n"), QStringLiteral("\n"));
+
+    result[QStringLiteral("editable")] = true;
+    result[QStringLiteral("text")] = decoded;
+    result[QStringLiteral("encoding")] = encoding;
+    result[QStringLiteral("lineEnding")] = lineEnding;
+    result[QStringLiteral("mtimeMs")] = info.lastModified().toMSecsSinceEpoch();
+    result[QStringLiteral("size")] = raw.size();
+    return result;
 }
 
 QVariantMap PreviewService::buildPreview(const QString &path, const QString &kind,

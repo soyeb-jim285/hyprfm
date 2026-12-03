@@ -13,6 +13,9 @@ Item {
     property var directoryFiles: []
     property bool active: false
     property var fileModel: fsModel
+    property int previewRevision: 0
+    readonly property alias editingPreview: sourceEditor.active
+    readonly property alias hasUnsavedEdit: sourceEditor.hasUnsavedChanges
 
     property var fileProps: ({})
     readonly property var textPreview: previewLoader.textPreview
@@ -140,6 +143,10 @@ Item {
                        "patch", "cmake", "qml", "mk", "desktop"]
         return textExt.indexOf(fileExtension) >= 0
     }
+    readonly property bool canEditPreview: active && filePath !== ""
+        && !isRemoteUri && !isTrashUri && !isDirectory && !isPdf && !isVideo && !isAudio
+        && !isArchive && !isFont && (!isImage || isSvg)
+        && (isSvg || (isText && !textPreview.isBinary && textPreview.error === ""))
     // Only rendered documents use proportional text and wrap to the pane.
     readonly property bool isRichDocument: textPreview.markdown === true
         || textPreview.htmlDocument === true
@@ -197,7 +204,10 @@ Item {
     readonly property string visualSource: {
         if (!hasVisualPreview || filePath === "")
             return ""
-        if (isVideo || isTrashUri || isSvg)
+        if (isSvg)
+            return "image://thumbnail/" + encodeURIComponent(filePath)
+                + (previewRevision > 0 ? "?rev=" + previewRevision : "")
+        if (isVideo || isTrashUri)
             return "image://thumbnail/" + encodeURIComponent(filePath)
         return "file://" + filePath
     }
@@ -257,7 +267,9 @@ Item {
         if (!active)
             return
 
-        active = false
+        sourceEditor.requestClose(() => {
+            active = false
+        })
     }
 
     function currentIndex() {
@@ -271,10 +283,12 @@ Item {
     function cycleFile(direction) {
         var files = directoryFiles
         if (files.length === 0) return
-        var idx = currentIndex()
-        if (idx < 0) idx = 0
-        idx = (idx + direction + files.length) % files.length
-        filePath = files[idx]
+        sourceEditor.requestClose(() => {
+            var idx = currentIndex()
+            if (idx < 0) idx = 0
+            idx = (idx + direction + files.length) % files.length
+            filePath = files[idx]
+        })
     }
 
     function refreshPreviewData() {
@@ -316,6 +330,7 @@ Item {
             openAnim.start()
             Qt.callLater(function() { root.forceActiveFocus() })
         } else if (visible) {
+            sourceEditor.closeImmediately(null)
             root._forgetUnlockedArchive()
             // Closing: stop any in-flight worker from doing pointless work
             // and from repainting a panel the user is no longer looking at.
@@ -326,6 +341,7 @@ Item {
         }
     }
     onFilePathChanged: {
+        previewRevision = 0
         // Moving to another file ends the unlocked archive's life.
         if (root._unlockedPath !== "" && root._unlockedPath !== root.filePath)
             root._forgetUnlockedArchive()
@@ -375,6 +391,7 @@ Item {
         wheel.accepted = true
     }
 
+    Keys.enabled: !sourceEditor.active
     Keys.onEscapePressed: (event) => {
         event.accepted = true
         closePreview()
@@ -694,8 +711,18 @@ Item {
                 Q.Button {
                     objectName: "previewSourceToggle"
                     visible: root.sourceAvailable
+                    enabled: !sourceEditor.active
                     text: root.showingSource ? "Preview" : "Source"
                     onClicked: previewLoader.toggleSource()
+                }
+
+                Q.Button {
+                    objectName: "previewEditButton"
+                    visible: root.canEditPreview
+                    enabled: !sourceEditor.active
+                    text: sourceEditor.active ? qsTr("Editing") : qsTr("Edit")
+                    Accessible.name: qsTr("Edit source inline")
+                    onClicked: sourceEditor.openForPath(root.filePath)
                 }
 
                 Rectangle {
@@ -1251,6 +1278,23 @@ Item {
                                 width: 280
                                 wrapMode: Text.WordWrap
                                 horizontalAlignment: Text.AlignHCenter
+                            }
+                        }
+
+                        PreviewSourceEditor {
+                            id: sourceEditor
+                            objectName: "quickPreviewEditor"
+                            requesterId: "quickEdit"
+                            anchors.fill: parent
+                            z: 20
+                            zoomFactor: 1
+                            onSaved: {
+                                root.previewRevision += 1
+                                root.refreshPreviewData()
+                            }
+                            onClosed: {
+                                if (root.active)
+                                    root.forceActiveFocus()
                             }
                         }
                     }
