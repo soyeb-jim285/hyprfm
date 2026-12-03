@@ -24,30 +24,6 @@ FocusScope {
     signal interactionStarted()
     signal transferRequested(var paths, string destinationPath, bool moveOperation)
 
-    function dropPaths(drop) {
-        if (dragHelper.active && dragHelper.activePaths.length > 0)
-            return dragHelper.activePaths.slice()
-
-        var paths = []
-        var urls = drop.urls || []
-
-        for (var i = 0; i < urls.length; i++) {
-            var s = urls[i].toString()
-            paths.push(s.startsWith("file://") ? decodeURIComponent(s.substring(7)) : s)
-        }
-
-        if (paths.length === 0 && drop.hasText) {
-            var lines = drop.text.split("\n")
-            for (var j = 0; j < lines.length; j++) {
-                var line = lines[j].trim()
-                if (line !== "")
-                    paths.push(line.startsWith("file://") ? decodeURIComponent(line.substring(7)) : line)
-            }
-        }
-
-        return paths
-    }
-
     // Track which folder in parent column leads to currentPath
     readonly property string parentPath: {
         if (!currentPath || currentPath === "/") return ""
@@ -846,22 +822,12 @@ FocusScope {
 
                 property bool dragStarted: false
 
-                DropArea {
+                FileDropArea {
                     id: folderDropArea
                     anchors.fill: parent
-                    keys: ["text/uri-list"]
                     enabled: currentDelegate.isDir && !currentDelegate.isSelected
-
-                    onDropped: (drop) => {
-                        var paths = root.dropPaths(drop)
-                        if (paths.length === 0) return
-                        var dominated = paths.some(function(p) {
-                            return currentDelegate.filePath === p || currentDelegate.filePath.startsWith(p + "/")
-                        })
-                        if (dominated) return
-                        root.transferRequested(paths, currentDelegate.filePath, drop.proposedAction !== Qt.CopyAction)
-                        drop.acceptProposedAction()
-                    }
+                    destinationPath: currentDelegate.filePath
+                    onTransferRequested: (paths, path, move) => root.transferRequested(paths, path, move)
                 }
 
                 Rectangle {
@@ -1101,23 +1067,11 @@ FocusScope {
                 }
             }
 
-            DropArea {
+            FileDropArea {
                 anchors.fill: parent
-                keys: ["text/uri-list"]
                 z: -2
-
-                onDropped: (drop) => {
-                    if (!root.currentPath) return
-                    var paths = root.dropPaths(drop)
-                    if (paths.length === 0) return
-                    var allSameDir = paths.every(function(p) {
-                        var parentDir = p.substring(0, p.lastIndexOf("/"))
-                        return parentDir === root.currentPath
-                    })
-                    if (allSameDir) return
-                    root.transferRequested(paths, root.currentPath, drop.proposedAction !== Qt.CopyAction)
-                    drop.accept()
-                }
+                destinationPath: root.currentPath
+                onTransferRequested: (paths, path, move) => root.transferRequested(paths, path, move)
             }
 
             // ── Rubber-band selection + empty space clicks ───────────────
