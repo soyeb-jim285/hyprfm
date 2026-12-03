@@ -299,6 +299,9 @@ private slots:
         QCOMPARE(fromTemplate.transparencyEnabled(), defaults.transparencyEnabled());
         QCOMPARE(fromTemplate.transparencyLevel(), defaults.transparencyLevel());
         QCOMPARE(fromTemplate.animationsEnabled(), defaults.animationsEnabled());
+        QCOMPARE(fromTemplate.alternatingRows(), defaults.alternatingRows());
+        QCOMPARE(fromTemplate.selectionBorder(), defaults.selectionBorder());
+        QCOMPARE(fromTemplate.flushRows(), defaults.flushRows());
         QCOMPARE(fromTemplate.animDurationFast(), defaults.animDurationFast());
         QCOMPARE(fromTemplate.animDuration(), defaults.animDuration());
         QCOMPARE(fromTemplate.animDurationSlow(), defaults.animDurationSlow());
@@ -1365,6 +1368,40 @@ private slots:
 
         QVERIFY(contents.contains(dir.path()));
         QVERIFY(!contents.contains(deadPath));
+    }
+
+    void testListStylingOptions()
+    {
+        QTemporaryDir dir;
+        QString path = dir.path() + "/config.toml";
+
+        ConfigManager mgr(path);
+        QCOMPARE(mgr.alternatingRows(), true);
+        QCOMPARE(mgr.selectionBorder(), true);
+        QCOMPARE(mgr.flushRows(), false);
+
+        mgr.saveSettings(QVariantMap{{"alternatingRows", false}, {"selectionBorder", false},
+                                     {"flushRows", true}});
+        ConfigManager mgr2(path);
+        QCOMPARE(mgr2.alternatingRows(), false);
+        QCOMPARE(mgr2.selectionBorder(), false);
+        QCOMPARE(mgr2.flushRows(), true);
+
+        // Saving another appearance key keeps both.
+        mgr2.saveSettings(QVariantMap{{"radiusSmall", 2}});
+        ConfigManager mgr3(path);
+        QCOMPARE(mgr3.alternatingRows(), false);
+        QCOMPARE(mgr3.selectionBorder(), false);
+        QCOMPARE(mgr3.flushRows(), true);
+
+        // Hand-written config.
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("[appearance]\nalternating_rows = false\n");
+        f.close();
+        ConfigManager mgr4(path);
+        QCOMPARE(mgr4.alternatingRows(), false);
+        QCOMPARE(mgr4.selectionBorder(), true);
     }
 
     // --- File watcher reload ---

@@ -1233,8 +1233,8 @@ FocusScope {
 
                 Rectangle {
                     anchors.fill: parent
-                    anchors.margins: 2
-                    radius: Theme.radiusSmall
+                    anchors.margins: config.flushRows ? 0 : 2
+                    radius: config.flushRows ? 0 : Theme.radiusSmall
                     opacity: detRow.dragStarted ? 0.5 : 1.0
                     color: {
                         if (folderDropArea.containsDrag)
@@ -1244,13 +1244,13 @@ FocusScope {
                         if (rowMa.containsMouse)
                             return Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.05)
                         // Alternating rows
-                        if (detRow.index % 2 === 0)
+                        if (!config.alternatingRows || detRow.index % 2 === 0)
                             return "transparent"
                         return Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.025)
                     }
                     Behavior on color { ColorAnimation { duration: Theme.animDuration } }
-                    border.color: folderDropArea.containsDrag ? Theme.accent : (detRow.isSelected ? Theme.accent : "transparent")
-                    border.width: folderDropArea.containsDrag ? 2 : (detRow.isSelected ? 1 : 0)
+                    border.color: folderDropArea.containsDrag ? Theme.accent : (detRow.isSelected && config.selectionBorder ? Theme.accent : "transparent")
+                    border.width: folderDropArea.containsDrag ? 2 : (detRow.isSelected && config.selectionBorder ? 1 : 0)
 
                     Row {
                         anchors.fill: parent
@@ -1353,7 +1353,9 @@ FocusScope {
                     }
                 }
 
+                // Row divider; flush rows drop it so a selection reads as one block.
                 Rectangle {
+                    visible: !config.flushRows
                     anchors.bottom: parent.bottom
                     width: parent.width
                     height: 1
