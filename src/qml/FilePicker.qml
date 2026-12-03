@@ -47,9 +47,10 @@ Window {
     function selectionChanged() {
         const view = files.activeView()
         const indices = view ? view.selectedIndices : []
-        selectedPaths = indices.map(index => picker.filePath(index))
-        if (saving && indices.length === 1 && !picker.isDir(indices[0]))
-            filename.text = picker.fileName(indices[0])
+        const listing = files.displayedModel
+        selectedPaths = indices.map(index => listing.filePath(index))
+        if (saving && indices.length === 1 && !listing.isDir(indices[0]))
+            filename.text = listing.fileName(indices[0])
     }
     // An open dropdown list is its own popup window and never sees the key,
     // so Escape lands here and has to close the list before the chooser.
@@ -58,6 +59,7 @@ Window {
         for (let i = 0; i < choiceRows.count; ++i) dropdowns.push(choiceRows.itemAt(i).dropdown)
         const open = dropdowns.find(dropdown => dropdown.dropdownOpen)
         if (open) open.dropdownOpen = false
+        else if (files.folderFilterOpen) files.closeFolderFilter(true)
         else root.close()
     }
     function focusFiles() {
@@ -161,6 +163,7 @@ Window {
                             anchors.fill: parent
                             anchors.margins: Theme.spacing
                             fileModel: picker
+                            folderFilterModel: folderFilter
                             currentPath: fsModel.rootPath
                             viewMode: root.viewMode
                             onFileActivated: (path, isDirectory) => {

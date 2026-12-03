@@ -9,7 +9,9 @@ FocusScope {
     Accessible.name: "Miller columns view"
 
     property var fileModel: null
+    property bool editingFolderFilter: false
     // Only the search proxy has a searchQuery; other models read undefined.
+    property bool literalHighlight: false
     readonly property string highlightQuery:
         fileModel && fileModel.searchQuery !== undefined ? fileModel.searchQuery : ""
     property string currentPath: ""
@@ -19,6 +21,7 @@ FocusScope {
     property int cursorIndex: currentColumn.cursorIndex
 
     signal fileActivated(string filePath, bool isDirectory)
+    signal filterKeyPressed(var event)
     signal contextMenuRequested(string filePath, bool isDirectory, point position)
     signal selectionChanged()
     signal interactionStarted()
@@ -170,6 +173,7 @@ FocusScope {
     }
 
     function ensureCurrentColumnFocus() {
+        if (!root.visible || !root.fileModel || root.editingFolderFilter) return
         currentColumn.forceActiveFocus()
         if (currentColumn.cursorIndex >= 0) {
             currentColumn.positionViewAtIndex(currentColumn.cursorIndex, ListView.Contain)
@@ -326,6 +330,9 @@ FocusScope {
             Keys.onRightPressed: (event) => {
                 root.ensureCurrentColumnFocus()
                 event.accepted = true
+            }
+            Keys.onEscapePressed: (event) => {
+                root.filterKeyPressed(event)
             }
 
             delegate: Item {
@@ -492,13 +499,10 @@ FocusScope {
             property var selectedIndices: []
             property int lastSelectedIndex: -1
             property int cursorIndex: -1
-            property string typeAheadBuffer: ""
 
             Connections {
                 target: root
                 function onCurrentPathChanged() {
-                    currentColumn.typeAheadBuffer = ""
-                    typeAheadTimer.stop()
                     // If we have a pendingFocusPath (going up), don't clear — let focusPath handle it
                     if (currentColumn.pendingFocusPath === "") {
                         currentColumn.selectedIndices = []
@@ -513,23 +517,10 @@ FocusScope {
 
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-            Timer {
-                id: typeAheadTimer
-                interval: 1000
-                repeat: false
-                onTriggered: currentColumn.typeAheadBuffer = ""
-            }
-
             function pathForRow(row) {
                 if (!root.fileModel || row < 0) return ""
                 if (root.fileModel.filePath) return root.fileModel.filePath(row)
                 return root.fileModel.data(root.fileModel.index(row, 0), 258) || ""
-            }
-
-            function fileNameForRow(row) {
-                if (!root.fileModel || row < 0) return ""
-                if (root.fileModel.fileName) return root.fileModel.fileName(row)
-                return root.fileModel.data(root.fileModel.index(row, 0), 257) || ""
             }
 
             function isDirForRow(row) {
@@ -669,61 +660,6 @@ FocusScope {
                 }
             }
 
-            function isPrintableTypeAheadText(text) {
-                return typeof text === "string" && text.length === 1 && /[^\x00-\x1f\x7f]/.test(text)
-            }
-
-            function findTypeAheadMatch(query, keepCurrentMatch) {
-                if (!query || count <= 0) return -1
-                var needle = query.toLocaleLowerCase()
-                var current = cursorIndex >= 0 ? cursorIndex
-                    : (selectedIndices.length > 0 ? selectedIndices[selectedIndices.length - 1] : -1)
-                if (keepCurrentMatch && current >= 0 && fileNameForRow(current).toLocaleLowerCase().startsWith(needle))
-                    return current
-                for (var step = 1; step <= count; ++step) {
-                    var idx = current >= 0 ? (current + step) % count : step - 1
-                    if (fileNameForRow(idx).toLocaleLowerCase().startsWith(needle))
-                        return idx
-                }
-                return -1
-            }
-
-            function handleTypeAhead(event) {
-                if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
-                    return
-                if (event.key === Qt.Key_Backspace) {
-                    if (typeAheadBuffer.length === 0) return
-                    typeAheadBuffer = typeAheadBuffer.slice(0, -1)
-                    if (typeAheadBuffer.length > 0) {
-                        typeAheadTimer.restart()
-                        var backspaceMatch = findTypeAheadMatch(typeAheadBuffer, true)
-                        if (backspaceMatch >= 0) {
-                            selectIndex(backspaceMatch, false, false)
-                            positionViewAtIndex(backspaceMatch, ListView.Contain)
-                        }
-                    } else {
-                        typeAheadTimer.stop()
-                    }
-                    event.accepted = true
-                    return
-                }
-                if (!isPrintableTypeAheadText(event.text)) return
-                var nextBuffer = typeAheadBuffer + event.text
-                var keepCurrentMatch = typeAheadBuffer.length > 0 && nextBuffer.startsWith(typeAheadBuffer)
-                var match = findTypeAheadMatch(nextBuffer, keepCurrentMatch)
-                if (match < 0) {
-                    nextBuffer = event.text
-                    match = findTypeAheadMatch(nextBuffer, false)
-                }
-                typeAheadBuffer = nextBuffer
-                typeAheadTimer.restart()
-                if (match >= 0) {
-                    selectIndex(match, false, false)
-                    positionViewAtIndex(match, ListView.Contain)
-                }
-                event.accepted = true
-            }
-
             property string pendingFocusPath: ""
             property bool pendingFocusReveal: true
             property bool focusScheduled: false
@@ -734,6 +670,10 @@ FocusScope {
                 focusScheduled = true
                 Qt.callLater(function() {
                     focusScheduled = false
+                    if (root.editingFolderFilter) {
+                        autoSelectFirst = false
+                        return
+                    }
                     if (pendingFocusPath !== "") {
                         focusPath(pendingFocusPath, pendingFocusReveal)
                     } else if (autoSelectFirst && count > 0) {
@@ -789,6 +729,8 @@ FocusScope {
                 event.accepted = true
             }
             Keys.onPressed: (event) => {
+                root.filterKeyPressed(event)
+                if (event.accepted) return
                 if (event.key === Qt.Key_Home) {
                     moveSelectionTo(0, event.modifiers & Qt.ShiftModifier)
                     event.accepted = true
@@ -805,16 +747,11 @@ FocusScope {
                     return
                 }
                 if (event.key === Qt.Key_Escape) {
-                    if (typeAheadBuffer.length > 0) {
-                        typeAheadBuffer = ""
-                        typeAheadTimer.stop()
-                    } else if (selectedIndices.length > 0) {
+                    if (selectedIndices.length > 0)
                         clearSelection()
-                    }
                     event.accepted = true
                     return
                 }
-                handleTypeAhead(event)
             }
 
             delegate: Item {
@@ -1015,7 +952,7 @@ FocusScope {
                             anchors.verticalCenter: parent.verticalCenter
                             textFormat: root.highlightQuery ? Text.StyledText : Text.PlainText
                             text: root.highlightQuery
-                                ? Theme.highlightMatch(currentDelegate.fileName, root.highlightQuery)
+                                ? Theme.highlightMatch(currentDelegate.fileName, root.highlightQuery, root.literalHighlight)
                                 : currentDelegate.fileName
                             color: Theme.text
                             font.pointSize: Theme.fontNormal

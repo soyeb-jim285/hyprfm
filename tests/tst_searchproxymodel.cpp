@@ -271,6 +271,32 @@ private slots:
         proxy.setFileTypeFilter("code");
         QCOMPARE(proxy.searchActive(), true);
     }
+
+    void testLiteralFolderFilterDoesNotTreatWildcardsAsGlobs()
+    {
+        TestDir dir;
+        dir.createFile("note [draft].txt");
+        dir.createFile("star*.txt");
+        dir.createFile("plain.txt");
+
+        FileSystemModel source;
+        source.setSynchronousReload(true);
+        source.setRootPath(dir.path());
+
+        SearchProxyModel filter(nullptr, false);
+        filter.switchSourceModel(&source);
+        QCOMPARE(filter.rowCount(), 3);
+
+        filter.setSearchQuery("[");
+        QCOMPARE(filter.isGlobPattern(), false);
+        QCOMPARE(filter.rowCount(), 1);
+        QCOMPARE(filter.fileName(0), QString("note [draft].txt"));
+
+        filter.setSearchQuery("*");
+        QCOMPARE(filter.isGlobPattern(), false);
+        QCOMPARE(filter.rowCount(), 1);
+        QCOMPARE(filter.fileName(0), QString("star*.txt"));
+    }
 };
 
 QTEST_MAIN(TestSearchProxyModel)

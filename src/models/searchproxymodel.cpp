@@ -3,8 +3,9 @@
 #include <QDateTime>
 #include <QMimeDatabase>
 
-SearchProxyModel::SearchProxyModel(QObject *parent)
+SearchProxyModel::SearchProxyModel(QObject *parent, bool wildcardMatching)
     : QSortFilterProxyModel(parent)
+    , m_wildcardMatching(wildcardMatching)
 {
     setFilterCaseSensitivity(Qt::CaseInsensitive);
     for (auto sig : {&QAbstractItemModel::rowsInserted, &QAbstractItemModel::rowsRemoved})
@@ -20,8 +21,8 @@ void SearchProxyModel::setSearchQuery(const QString &query)
     if (m_searchQuery == query) return;
     m_searchQuery = query;
 
-    m_isGlob = query.contains('*') || query.contains('?') || query.contains('[')
-               || query.startsWith('^') || query.endsWith('$');
+    m_isGlob = m_wildcardMatching && (query.contains('*') || query.contains('?') || query.contains('[')
+                                    || query.startsWith('^') || query.endsWith('$'));
 
     if (m_isGlob) {
         QString pattern = QRegularExpression::wildcardToRegularExpression(query);
@@ -216,6 +217,8 @@ bool SearchProxyModel::matchesSize(const QModelIndex &sourceIndex) const
     if (dir) return true;
 
     qint64 size = sourceModel()->data(sourceIndex, FileSystemModel::FileSizeRole).toLongLong();
+    if (size < 0)
+        return false;
 
     if (m_sizeFilter == "tiny")    return size < 10 * 1024;
     if (m_sizeFilter == "small")   return size < 1024 * 1024;

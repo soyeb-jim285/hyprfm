@@ -20,8 +20,6 @@ FocusScope {
     onCurrentPathChanged: {
         clearSelection()
         pendingFocusPath = ""
-        typeAheadBuffer = ""
-        typeAheadTimer.stop()
         // Reset any sticky `interactive=false` left behind by an in-flight
         // rubberband / drag in the previous directory — otherwise the wheel
         // handler short-circuits until the user clicks something.
@@ -37,13 +35,14 @@ FocusScope {
 
     // Model bound by FileViewContainer
     property var viewModel
+    property var folderCountModel: viewModel
     // Only the search proxy has a searchQuery; other models read undefined.
+    property bool literalHighlight: false
     readonly property string highlightQuery:
         viewModel && viewModel.searchQuery !== undefined ? viewModel.searchQuery : ""
     property string pendingFocusPath: ""
     property bool pendingFocusReveal: true
     property bool focusScheduled: false
-    property string typeAheadBuffer: ""
 
     property int rowHeight: 28
     readonly property int minRowHeight: 22
@@ -58,7 +57,7 @@ FocusScope {
     // is replaced when the answer arrives, not cleared first, so the column
     // does not blink while it is on its way.
     Connections {
-        target: root.viewModel
+        target: root.folderCountModel || null
         ignoreUnknownSignals: true
         function onFolderItemCountsReady(requestId, counts) {
             if (requestId === root.folderCountRequest)
@@ -67,7 +66,7 @@ FocusScope {
     }
 
     function refreshFolderItemCounts() {
-        if (!root.visible || !viewModel || listView.count <= 0 || !viewModel.folderItemCounts) {
+        if (!root.visible || !folderCountModel || listView.count <= 0 || !folderCountModel.folderItemCounts) {
             folderItemCounts = ({})
             return
         }
@@ -88,13 +87,14 @@ FocusScope {
             folderItemCounts = ({})
             return
         }
-        if (viewModel.requestFolderItemCounts)
-            folderCountRequest = viewModel.requestFolderItemCounts(paths)
+        if (folderCountModel.requestFolderItemCounts)
+            folderCountRequest = folderCountModel.requestFolderItemCounts(paths)
         else
-            folderItemCounts = viewModel.folderItemCounts(paths)
+            folderItemCounts = folderCountModel.folderItemCounts(paths)
     }
 
     signal fileActivated(string filePath, bool isDirectory)
+    signal filterKeyPressed(var event)
     signal contextMenuRequested(string filePath, bool isDirectory, point position)
     signal sortRequested(string column, bool ascending)
     signal interactionStarted()
@@ -195,16 +195,6 @@ FocusScope {
         return viewModel.data(viewModel.index(row, 0), 258 /* FilePathRole */) || ""
     }
 
-    function fileNameForRow(row) {
-        if (!viewModel || row < 0)
-            return ""
-
-        if (viewModel.fileName)
-            return viewModel.fileName(row)
-
-        return viewModel.data(viewModel.index(row, 0), 257 /* FileNameRole */) || ""
-    }
-
     function isDirForRow(row) {
         if (!viewModel || row < 0)
             return false
@@ -225,71 +215,6 @@ FocusScope {
         }
 
         return -1
-    }
-
-    function isPrintableTypeAheadText(text) {
-        return typeof text === "string" && text.length === 1 && /[^\x00-\x1f\x7f]/.test(text)
-    }
-
-    function findTypeAheadMatch(query, keepCurrentMatch) {
-        if (!query || listView.count <= 0)
-            return -1
-
-        var needle = query.toLocaleLowerCase()
-        var current = cursorIndex >= 0 ? cursorIndex : (selectedIndices.length > 0 ? selectedIndices[selectedIndices.length - 1] : -1)
-        if (keepCurrentMatch && current >= 0 && fileNameForRow(current).toLocaleLowerCase().startsWith(needle))
-            return current
-
-        for (var step = 1; step <= listView.count; ++step) {
-            var idx = current >= 0 ? (current + step) % listView.count : step - 1
-            if (fileNameForRow(idx).toLocaleLowerCase().startsWith(needle))
-                return idx
-        }
-
-        return -1
-    }
-
-    function handleTypeAhead(event) {
-        if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
-            return
-
-        if (event.key === Qt.Key_Backspace) {
-            if (typeAheadBuffer.length === 0)
-                return
-
-            typeAheadBuffer = typeAheadBuffer.slice(0, -1)
-            if (typeAheadBuffer.length > 0) {
-                typeAheadTimer.restart()
-                var backspaceMatch = findTypeAheadMatch(typeAheadBuffer, true)
-                if (backspaceMatch >= 0) {
-                    selectIndex(backspaceMatch, false, false)
-                    listView.positionViewAtIndex(backspaceMatch, ListView.Contain)
-                }
-            } else {
-                typeAheadTimer.stop()
-            }
-            event.accepted = true
-            return
-        }
-
-        if (!isPrintableTypeAheadText(event.text))
-            return
-
-        var nextBuffer = typeAheadBuffer + event.text
-        var keepCurrentMatch = typeAheadBuffer.length > 0 && nextBuffer.startsWith(typeAheadBuffer)
-        var match = findTypeAheadMatch(nextBuffer, keepCurrentMatch)
-        if (match < 0) {
-            nextBuffer = event.text
-            match = findTypeAheadMatch(nextBuffer, false)
-        }
-
-        typeAheadBuffer = nextBuffer
-        typeAheadTimer.restart()
-        if (match >= 0) {
-            selectIndex(match, false, false)
-            listView.positionViewAtIndex(match, ListView.Contain)
-        }
-        event.accepted = true
     }
 
     // single_click_opens_folders; see FileGridView for the double-click guard.
@@ -335,13 +260,6 @@ FocusScope {
 
         cursorIndex = next
         listView.positionViewAtIndex(next, ListView.Contain)
-    }
-
-    Timer {
-        id: typeAheadTimer
-        interval: 1000
-        repeat: false
-        onTriggered: root.typeAheadBuffer = ""
     }
 
     function schedulePendingFocus() {
@@ -971,6 +889,8 @@ FocusScope {
             Keys.onUpPressed: (event) => moveSelection(-1, event.modifiers & Qt.ShiftModifier)
             Keys.onDownPressed: (event) => moveSelection(1, event.modifiers & Qt.ShiftModifier)
             Keys.onPressed: (event) => {
+                root.filterKeyPressed(event)
+                if (event.accepted) return
                 if (event.key === Qt.Key_Home) {
                     root.moveSelectionTo(0, event.modifiers & Qt.ShiftModifier)
                     event.accepted = true
@@ -987,16 +907,11 @@ FocusScope {
                     return
                 }
                 if (event.key === Qt.Key_Escape) {
-                    if (root.typeAheadBuffer.length > 0) {
-                        root.typeAheadBuffer = ""
-                        typeAheadTimer.stop()
-                    } else if (root.selectedIndices.length > 0) {
+                    if (root.selectedIndices.length > 0)
                         root.clearSelection()
-                    }
                     event.accepted = true
                     return
                 }
-                root.handleTypeAhead(event)
             }
 
             ScrollBar.vertical: ScrollBar {
@@ -1186,7 +1101,7 @@ FocusScope {
                             anchors.verticalCenter: parent.verticalCenter
                             textFormat: root.highlightQuery ? Text.StyledText : Text.PlainText
                             text: root.highlightQuery
-                                ? Theme.highlightMatch(detRow.fileName, root.highlightQuery)
+                                ? Theme.highlightMatch(detRow.fileName, root.highlightQuery, root.literalHighlight)
                                 : detRow.fileName
                             color: Theme.text
                             font.pointSize: Theme.fontNormal
@@ -1289,7 +1204,7 @@ FocusScope {
                         onPressed: (mouse) => {
                             wheelScroller.stopAndSettle()
                             root.interactionStarted()
-                            // Claim focus immediately so arrow keys / type-ahead
+                            // Claim focus immediately so arrow keys and the filename filter
                             // work after clicking a row. Without this, focus can
                             // linger on the toolbar / path bar / other pane and
                             // ListView.Keys handlers never fire.
