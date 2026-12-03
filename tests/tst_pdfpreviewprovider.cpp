@@ -1,6 +1,7 @@
 #include <QElapsedTimer>
 #include <QTest>
 #include <QThread>
+#include <QThreadPool>
 #include <QPainter>
 #include <QPdfWriter>
 #include <QQuickTextureFactory>
@@ -12,6 +13,7 @@
 #include <QUrl>
 
 #include "providers/pdfpreviewprovider.h"
+#include "ebooktestdata.h"
 
 class TestPdfPreviewProvider : public QObject
 {
@@ -81,8 +83,7 @@ private slots:
     // QML requests the same page more than once on first paint (an Image's
     // sourceSize is part of Qt's cache key and changes as the item lays out),
     // and the adjacent-page prefetch adds more. Those requests are issued
-    // concurrently, so without the render lock every one of them misses the
-    // cache and spawns its own pdftoppm.
+    // concurrently, so serialising work for a mount lets them share the cache.
     void testConcurrentRequestsForSamePageAgree()
     {
         if (QStandardPaths::findExecutable("pdftoppm").isEmpty()
@@ -115,6 +116,54 @@ private slots:
         QCOMPARE(ia, ib);
 
         delete fa; delete fb; delete a; delete b;
+    }
+
+    void testSlowRenderDoesNotHoldQtOpen()
+    {
+#ifndef Q_OS_UNIX
+        QSKIP("Requires a shell stub for pdftoppm");
+#else
+        if (QStandardPaths::findExecutable("pdftoppm").isEmpty()
+            || QStandardPaths::findExecutable("pdfinfo").isEmpty())
+            QSKIP("poppler-utils (pdftoppm/pdfinfo) not installed");
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString pdf = createPdf(dir.path());
+        const QString id = QString::fromLatin1(QUrl::toPercentEncoding(pdf)) + "?page=0";
+        const QString started = dir.filePath("started");
+        QFile renderer(dir.filePath("pdftoppm"));
+        QVERIFY(renderer.open(QIODevice::WriteOnly));
+        QVERIFY(renderer.write("#!/bin/sh\nprintf '%s\\n' started > \"${0%/*}/started\"\nexec sleep 30\n") > 0);
+        renderer.close();
+        QVERIFY(renderer.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+        const QByteArray previousPath = qgetenv("PATH");
+        qputenv("PATH", dir.path().toLocal8Bit() + ':' + previousPath);
+        const auto restorePath = qScopeGuard([&] { qputenv("PATH", previousPath); });
+
+        PdfPreviewProvider provider;
+        auto *running = provider.requestImageResponse(id, QSize(400, 500));
+        QSignalSpy runningFinished(running, &QQuickImageResponse::finished);
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(started), 5000);
+
+        // QCoreApplication waits for its global pool during shutdown.
+        QVERIFY(QThreadPool::globalInstance()->waitForDone(500));
+
+        auto *queued = provider.requestImageResponse(id, QSize(460, 520));
+        QSignalSpy queuedFinished(queued, &QQuickImageResponse::finished);
+        queued->cancel();
+        QVERIFY(queuedFinished.wait(2000));
+        QCOMPARE(runningFinished.size(), 0);
+        delete queued;
+
+        running->cancel();
+        QVERIFY(runningFinished.wait(2000));
+        delete running;
+
+        // Cancellation must leave this page eligible to render again.
+        qputenv("PATH", previousPath);
+        QVERIFY(!renderAndWait(provider, id, QSize(400, 500)).isNull());
+#endif
     }
 
     // finished() must reach a listener that connects after
@@ -239,9 +288,93 @@ private slots:
                      .entryList({QStringLiteral("*.jpg")}, QDir::Files).isEmpty());
 
         // A provider with an empty in-memory cache still answers from disk.
+        PdfPreviewProvider::clearMemoryCacheForTesting();
         PdfPreviewProvider fresh;
         const QImage second = renderAndWait(fresh, id, QSize(400, 500));
         QCOMPARE(second.size(), first.size());
+    }
+
+    void testNegativePageReturnsNullImage()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString pdfPath = createPdf(dir.path());
+        const QString id = QString::fromLatin1(QUrl::toPercentEncoding(pdfPath)) + QStringLiteral("?page=-1");
+
+        PdfPreviewProvider provider;
+        QVERIFY(renderAndWait(provider, id, QSize(400, 500)).isNull());
+    }
+
+    void testProviderRendersEbookAndComicFormats()
+    {
+        if (QStandardPaths::findExecutable(QStringLiteral("mutool")).isEmpty())
+            QSKIP("mutool not installed");
+
+        QTemporaryDir cacheDir;
+        QVERIFY(cacheDir.isValid());
+        const QByteArray previousCacheHome = qgetenv("XDG_CACHE_HOME");
+        qputenv("XDG_CACHE_HOME", cacheDir.path().toLocal8Bit());
+        const auto restore = qScopeGuard([&] {
+            if (previousCacheHome.isEmpty())
+                qunsetenv("XDG_CACHE_HOME");
+            else
+                qputenv("XDG_CACHE_HOME", previousCacheHome);
+        });
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        const QString epub = dir.filePath(QStringLiteral("book.epub"));
+        const QString mobi = dir.filePath(QStringLiteral("book.mobi"));
+        const QString fb2 = dir.filePath(QStringLiteral("book.fb2"));
+        const QString cbz = dir.filePath(QStringLiteral("comic.cbz"));
+        QVERIFY(EbookTestData::createMinimalEpub(epub, QStringLiteral("Book"), QStringLiteral("Author"), 2));
+        QVERIFY(EbookTestData::createMinimalMobi(mobi, QStringLiteral("Mobi")));
+        QVERIFY(EbookTestData::createMinimalFb2(fb2, QStringLiteral("FB2"), QStringLiteral("Jane Doe")));
+        QVERIFY(EbookTestData::createMinimalCbz(cbz));
+
+        PdfPreviewProvider provider;
+        for (const QString &doc : {epub, mobi, fb2, cbz}) {
+            const QString id = QString::fromLatin1(QUrl::toPercentEncoding(doc)) + QStringLiteral("?page=0");
+            const QImage img = renderAndWait(provider, id, QSize(400, 500));
+            QVERIFY2(!img.isNull(), qPrintable(doc));
+        }
+
+        // Verify disk cache hit on fresh provider for epub.
+        PdfPreviewProvider::clearMemoryCacheForTesting();
+        PdfPreviewProvider fresh;
+        const QString epubId = QString::fromLatin1(QUrl::toPercentEncoding(epub)) + QStringLiteral("?page=0");
+        QVERIFY(!renderAndWait(fresh, epubId, QSize(400, 500)).isNull());
+
+        if (!QStandardPaths::findExecutable(QStringLiteral("ddjvu")).isEmpty()
+            && !QStandardPaths::findExecutable(QStringLiteral("c44")).isEmpty()) {
+            const QString djvu = dir.filePath(QStringLiteral("scan.djvu"));
+            QVERIFY(EbookTestData::createMinimalDjvu(djvu));
+            const QString djvuId = QString::fromLatin1(QUrl::toPercentEncoding(djvu)) + QStringLiteral("?page=0");
+            QVERIFY(!renderAndWait(provider, djvuId, QSize(400, 500)).isNull());
+        }
+    }
+
+    void testFakeEbookIsRejectedWithoutRunningMutool()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString fakeEpub = dir.filePath(QStringLiteral("fake.epub"));
+        const QString fakeMobi = dir.filePath(QStringLiteral("fake.mobi"));
+        for (const QString &p : {fakeEpub, fakeMobi}) {
+            QFile f(p);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray(128, 'X'));
+        }
+
+        PdfPreviewProvider provider;
+        QElapsedTimer timer;
+        timer.start();
+        for (const QString &p : {fakeEpub, fakeMobi}) {
+            const QString id = QString::fromLatin1(QUrl::toPercentEncoding(p)) + QStringLiteral("?page=0");
+            QVERIFY(renderAndWait(provider, id, QSize(400, 500)).isNull());
+        }
+        QVERIFY2(timer.elapsed() < 50, qPrintable(QStringLiteral("took %1 ms").arg(timer.elapsed())));
     }
 };
 

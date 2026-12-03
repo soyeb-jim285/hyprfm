@@ -17,6 +17,8 @@ FocusScope {
     property var selectedIndices: currentColumn.selectedIndices
     property int lastSelectedIndex: currentColumn.lastSelectedIndex
     property int cursorIndex: currentColumn.cursorIndex
+    // Naming an entry in place (rename, new folder/file); see InlineEditState.
+    property InlineEditState inlineEdit: InlineEditState { view: root }
 
     signal fileActivated(string filePath, bool isDirectory)
     signal contextMenuRequested(string filePath, bool isDirectory, point position)
@@ -133,8 +135,17 @@ FocusScope {
             onReleased: config.saveMillerFractions(root.parentFraction, root.currentFraction)
         }
     }
-    readonly property int minRowHeight: 22
+    readonly property int minRowHeight: Math.max(22, Math.ceil(Theme.fontNormal * 4 / 3) + 8)
     readonly property int maxRowHeight: 56
+    // Row-height zoom: Ctrl+Wheel over the list (the file container's
+    // InterfaceZoom, or the list itself where none sits on top). Like FileGridView.zoomByWheel, a
+    // negative delta (wheel up) makes rows taller.
+    function zoomByWheel(delta) {
+        currentWheelScroller.stopAndSettle()
+        root.interactionStarted()
+        var step = delta < 0 ? 2 : -2
+        root.rowHeight = Math.max(root.minRowHeight, Math.min(root.maxRowHeight, root.rowHeight + step))
+    }
     readonly property int millerIconSize: Math.round(rowHeight * 0.571)  // 16 at default 28
 
     function syncParentModel() {
@@ -164,12 +175,32 @@ FocusScope {
     function focusPath(path, reveal) {
         currentColumn.focusPath(path, reveal)
     }
+    property alias previewControls: zoomControls
+    function rowForPath(path) { return currentColumn.rowForPath(path) }
+    function restoreSelection(indices, cursor) {
+        currentColumn.selectedIndices = indices
+        currentColumn.cursorIndex = cursor
+        currentColumn.lastSelectedIndex = indices.length ? indices[0] : -1
+        if (cursor >= 0) currentColumn.positionViewAtIndex(cursor, ListView.Contain)
+        root.updatePreview()
+        root.selectionChanged()
+    }
+    function focusPreviousColumn() {
+        if (previewColumn.activeFocus) { currentColumn.forceActiveFocus(); return }
+        if (parentColumn.activeFocus) return
+        if (root.parentPath) parentColumn.forceActiveFocus()
+    }
+    function focusNextColumn() {
+        if (parentColumn.activeFocus) { root.ensureCurrentColumnFocus(); return }
+        if (previewColumn.previewFilePath !== "") previewColumn.forceActiveFocus()
+    }
 
     function clearSelection() {
         currentColumn.clearSelection()
     }
 
     function ensureCurrentColumnFocus() {
+        if (!root.visible || !root.fileModel) return
         currentColumn.forceActiveFocus()
         if (currentColumn.cursorIndex >= 0) {
             currentColumn.positionViewAtIndex(currentColumn.cursorIndex, ListView.Contain)
@@ -379,7 +410,7 @@ FocusScope {
                         Image {
                             width: root.millerIconSize; height: root.millerIconSize
                             anchors.verticalCenter: parent.verticalCenter
-                            source: "image://icon/" + parentDelegate.fileIconName + "?theme=" + config.iconTheme + "&r=" + config.iconRevision
+                            source: Theme.fileIconSource(parentDelegate.fileIconName, parentDelegate.fileName, 24, false)
                             sourceSize: Qt.size(root.millerIconSize * Screen.devicePixelRatio,
                                                 root.millerIconSize * Screen.devicePixelRatio)
                             asynchronous: true
@@ -821,6 +852,9 @@ FocusScope {
                 id: currentDelegate
                 width: currentColumn.width
                 height: root.rowHeight
+                // The edited entry stacks above its neighbours, so its error label
+                // is not drawn under the next row.
+                z: root.inlineEdit.active && root.inlineEdit.path === filePath ? 2 : 0
 
                 // The remove transition leaves opacity/scale animated down, and
                 // reuseItems recycles that item as-is (view transitions never
@@ -900,7 +934,7 @@ FocusScope {
                                 anchors.fill: parent
                                 visible: !millerThumb.visible
                                 opacity: currentDelegate.fileName.startsWith(".") ? Theme.hiddenIconOpacity : 1
-                                source: "image://icon/" + currentDelegate.fileIconName + "?theme=" + config.iconTheme + "&r=" + config.iconRevision
+                                source: Theme.fileIconSource(currentDelegate.fileIconName, currentDelegate.fileName, 24, false)
                                 sourceSize: Qt.size((root.millerIconSize + 2) * Screen.devicePixelRatio,
                                                     (root.millerIconSize + 2) * Screen.devicePixelRatio)
                                 asynchronous: true
@@ -1011,7 +1045,9 @@ FocusScope {
                         }
 
                         Text {
+                            id: currentNameText
                             width: parent.width - (root.millerIconSize + 2) - (currentDelegate.isDir ? (root.millerIconSize + 2) : 0) - parent.spacing * (currentDelegate.isDir ? 2 : 1) - parent.anchors.leftMargin - parent.anchors.rightMargin
+                            visible: !currentNameEditor.editing
                             anchors.verticalCenter: parent.verticalCenter
                             textFormat: root.highlightQuery ? Text.StyledText : Text.PlainText
                             text: root.highlightQuery
@@ -1020,6 +1056,16 @@ FocusScope {
                             color: Theme.text
                             font.pointSize: Theme.fontNormal
                             elide: Text.ElideRight
+                        }
+
+                        InlineNameEditor {
+                            id: currentNameEditor
+                            state: root.inlineEdit
+                            path: currentDelegate.filePath
+                            isDir: currentDelegate.isDir
+                            width: currentNameText.width
+                            height: Math.min(implicitHeight, currentDelegate.height)
+                            anchors.verticalCenter: parent.verticalCenter
                         }
 
                         IconChevronRight {
@@ -1134,15 +1180,12 @@ FocusScope {
 
                 onWheel: (wheel) => {
                     if (wheel.modifiers & Qt.ControlModifier) {
-                        currentWheelScroller.stopAndSettle()
-                        root.interactionStarted()
                         var delta = currentWheelScroller.deltaFor(wheel)
                         if (delta === 0) {
                             wheel.accepted = false
                             return
                         }
-                        var step = delta < 0 ? 2 : -2
-                        root.rowHeight = Math.max(root.minRowHeight, Math.min(root.maxRowHeight, root.rowHeight + step))
+                        root.zoomByWheel(delta)
                         wheel.accepted = true
                     } else {
                         wheel.accepted = false
@@ -1249,7 +1292,7 @@ FocusScope {
         ColumnDivider { objectName: "millerDivider_right"; movesPreview: true }
 
         // ── Preview column (30%) ─────────────────────────────────────────
-        Item {
+        FocusScope {
             id: previewColumn
             objectName: "millerPreviewColumn"
             width: root.width - root.parentColumnWidth - root.currentColumnWidth - 2
@@ -1257,6 +1300,7 @@ FocusScope {
             clip: true
 
             property string previewFilePath: ""
+            property alias previewZoom: zoomControls.factor
             property bool previewIsDir: false
 
             // The page we are navigating away from, held on screen until the
@@ -1268,17 +1312,29 @@ FocusScope {
 
             // Rich preview data (like QuickPreview)
             property var fileProps: ({})
+            Connections {
+                target: typeof fsModel !== "undefined" ? fsModel : null
+                ignoreUnknownSignals: true
+                function onPropertiesReady(path, properties) {
+                    if (path !== previewColumn.previewFilePath || path !== previewColumn.fileProps.path)
+                        return
+                    const typeChanged = properties.mimeType !== previewColumn.fileProps.mimeType
+                        || properties.isDir !== previewColumn.fileProps.isDir
+                    previewColumn.fileProps = properties
+                    if (typeChanged)
+                        previewLoader.reload()
+                }
+            }
             readonly property var textPreview: previewLoader.textPreview
             readonly property var directoryPreview: previewLoader.directoryPreview
             readonly property var pdfPreview: previewLoader.pdfPreview
             readonly property var fileMetadata: previewLoader.fileMetadata
             readonly property bool previewLoading: previewLoader.loading
-            // Fonts stay local: QFontDatabase is GUI-thread-only.
-            property var fontPreview: ({ family: "", styleName: "", weight: 400, italic: false, valid: false, error: "" })
+                    readonly property var fontPreview: previewLoader.fontPreview
 
             PreviewLoader {
                 id: previewLoader
-                requester: "miller"
+                active: root.visible
                 path: previewColumn.isRemoteUri ? "" : previewColumn.previewFilePath
                 kind: previewColumn.previewKind
                 onPdfPageCountChanged: {
@@ -1291,8 +1347,9 @@ FocusScope {
             readonly property string previewKind: {
                 if (isRemoteUri) return ""
                 if (previewIsDir) return "directory"
+                if (isPaginatedDoc) return "pdf"
                 if (isArchive) return "archive"
-                if (isPdf) return "pdf"
+                if (isFont) return "font"
                 if (isText) return "text"
                 return ""
             }
@@ -1303,15 +1360,24 @@ FocusScope {
             readonly property string _mime: fileProps.mimeType || ""
             readonly property bool isRemoteUri: previewFilePath !== "" && fileOps.isRemotePath(previewFilePath)
             readonly property bool isTrashUri: previewFilePath.startsWith("trash:///")
-            readonly property bool isArchive: !previewIsDir && fileOps.isArchive(previewFilePath)
-            readonly property bool isImage: !isRemoteUri && !previewIsDir && _mime.startsWith("image/")
+            readonly property bool isPdf: !isRemoteUri && !previewIsDir && _mime === "application/pdf"
+            readonly property bool isEbook: !isRemoteUri && !previewIsDir && previewFilePath !== ""
+                && typeof previewService !== "undefined" && previewService
+                && previewService.isEbookPath(previewFilePath, _mime)
+            readonly property bool isPaginatedDoc: isPdf || isEbook
+            readonly property string docKindLabel: isPaginatedDoc
+                && typeof previewService !== "undefined" && previewService
+                ? previewService.documentKindLabel(previewFilePath, _mime) : "PDF"
+            readonly property bool isArchive: !previewIsDir && !isEbook && fileOps.isArchive(previewFilePath)
+            readonly property bool isImage: !isRemoteUri && !previewIsDir && !isEbook && _mime.startsWith("image/")
             readonly property bool isSvg: isImage && _mime === "image/svg+xml"
             readonly property bool isVideo: !isRemoteUri && !previewIsDir && _mime.startsWith("video/")
             readonly property bool isAudio: !isRemoteUri && !previewIsDir && (_mime.startsWith("audio/") || false)
-            readonly property bool isPdf: !isRemoteUri && !previewIsDir && _mime === "application/pdf"
-            readonly property bool pdfPreviewAvailable: previewService.pdfPreviewAvailable
-            readonly property bool videoPreviewAvailable: runtimeFeatures.ffmpegAvailable
-            readonly property bool textHighlightAvailable: runtimeFeatures.batAvailable
+            readonly property bool pdfPreviewAvailable: typeof previewService !== "undefined" && previewService
+                ? (isPaginatedDoc ? previewService.isDocumentPreviewAvailable(previewFilePath, _mime) : previewService.pdfPreviewAvailable)
+                : false
+            readonly property bool videoPreviewAvailable: typeof runtimeFeatures !== "undefined" && runtimeFeatures ? runtimeFeatures.ffmpegAvailable : false
+            readonly property bool textHighlightAvailable: typeof runtimeFeatures !== "undefined" && runtimeFeatures ? runtimeFeatures.batAvailable : false
             readonly property bool hasVisualPreview: isImage || (isVideo && videoPreviewAvailable)
             readonly property string visualSource: {
                 if (!hasVisualPreview || previewFilePath === "") return ""
@@ -1319,13 +1385,13 @@ FocusScope {
                 return "file://" + previewFilePath
             }
             readonly property string pdfImageSource: {
-                if (!isPdf || !pdfPreview.localPath || pdfPreview.error !== "")
+                if (!isPaginatedDoc || !pdfPreview.localPath || pdfPreview.error !== "")
                     return ""
                 return "image://pdfpreview/" + encodeURIComponent(pdfPreview.localPath)
                     + "?page=" + pdfPageIndex
             }
             readonly property string pdfPageLabel: {
-                if (!isPdf || pdfPreview.pageCount <= 0)
+                if (!isPaginatedDoc || pdfPreview.pageCount <= 0)
                     return ""
                 return "Page " + (pdfPageIndex + 1) + " of " + pdfPreview.pageCount
             }
@@ -1340,7 +1406,7 @@ FocusScope {
                 return ["ttf", "otf", "woff", "woff2"].indexOf(ext) >= 0
             }
             readonly property bool isText: {
-                if (isRemoteUri || previewIsDir || isPdf || isImage || isVideo || isAudio || isArchive || isFont) return false
+                if (isRemoteUri || previewIsDir || isPaginatedDoc || isImage || isVideo || isAudio || isArchive || isFont) return false
                 if (_mime.startsWith("text/")) return true
                 var textMimes = [
                     "application/json", "application/xml", "application/x-yaml",
@@ -1415,13 +1481,14 @@ FocusScope {
                 if (isAudio) return "Audio"
                 if (isVideo) return "Video"
                 if (fileProps.mimeDescription) return fileProps.mimeDescription
+                if (isEbook) return docKindLabel
                 var ext = previewFileName.lastIndexOf(".") >= 0
                     ? previewFileName.substring(previewFileName.lastIndexOf(".") + 1).toUpperCase() : ""
                 return ext !== "" ? ext + " file" : "File"
             }
 
             function changePdfPage(delta) {
-                if (!isPdf || pdfPreview.pageCount <= 0)
+                if (!isPaginatedDoc || pdfPreview.pageCount <= 0)
                     return
                 var next = Math.max(0, Math.min(pdfPreview.pageCount - 1, pdfPageIndex + delta))
                 if (next === pdfPageIndex)
@@ -1431,7 +1498,7 @@ FocusScope {
             }
 
             function handlePdfWheel(wheel) {
-                if (!isPdf || pdfPreview.pageCount <= 1)
+                if (!isPaginatedDoc || pdfPreview.pageCount <= 1)
                     return
 
                 var delta = 0
@@ -1460,7 +1527,6 @@ FocusScope {
                 if (previewFilePath === "") {
                     fileProps = ({})
                     metadataHint = ""
-                    fontPreview = ({ family: "", styleName: "", weight: 400, italic: false, valid: false, error: "" })
                     previewLoader.stop()
                     return
                 }
@@ -1472,17 +1538,13 @@ FocusScope {
                 // handles local / trash:// / remote URIs internally.
                 // This is an in-memory lookup, so the info bar updates
                 // immediately while the body is still being read.
-                if (fsModel && fsModel.fileProperties)
+                if (typeof fsModel !== "undefined" && fsModel && fsModel.fileProperties)
                     fileProps = fsModel.fileProperties(previewFilePath)
                 else
                     fileProps = ({})
 
                 metadataHint = isRemoteUri
                     ? "" : metadataExtractor.missingDepsHint(fileProps.mimeType || "")
-
-                fontPreview = (isFont && !isRemoteUri)
-                    ? previewService.loadFontPreview(previewFilePath)
-                    : ({ family: "", styleName: "", weight: 400, italic: false, valid: false, error: "" })
 
                 previewLoader.reload()
             }
@@ -1498,11 +1560,24 @@ FocusScope {
             Column {
                 anchors.fill: parent
 
+                PreviewZoomControls {
+                    id: zoomControls
+                    objectName: "millerPreviewZoom"
+                    width: parent.width
+                    scope: previewColumn
+                    scrollTarget: previewColumn.isImage ? visualPreview : previewColumn.isPaginatedDoc ? pdfPreviewImage
+                        : previewColumn.isTable ? previewTable : textPreviewFlick
+                    pageWheel: previewColumn.isPaginatedDoc ? previewColumn.handlePdfWheel : null
+                    available: root.visible && !previewColumn.previewIsDir
+                        && (previewColumn.isImage || previewColumn.isPaginatedDoc || previewColumn.isText)
+                    onInteracted: root.interactionStarted()
+                }
+
                 // Preview area
                 Item {
                     id: previewArea
                     width: parent.width
-                    height: parent.height - infoBar.height
+                    height: parent.height - infoBar.height - zoomControls.height
 
                     // Directory listing
                     ListView {
@@ -1536,7 +1611,7 @@ FocusScope {
                                 Image {
                                     width: 14; height: 14
                                     anchors.verticalCenter: parent.verticalCenter
-                                    source: "image://icon/" + fileIconName + "?theme=" + config.iconTheme + "&r=" + config.iconRevision
+                                    source: Theme.fileIconSource(fileIconName, fileName, 24, false)
                                     opacity: fileName.startsWith(".") ? Theme.hiddenIconOpacity : 1
                                     sourceSize: Qt.size(14 * Screen.devicePixelRatio,
                                                         14 * Screen.devicePixelRatio)
@@ -1612,13 +1687,14 @@ FocusScope {
                     }
 
                     // Image/Video preview
-                    Image {
+                    ZoomablePreviewImage {
                         id: visualPreview
+                        objectName: "millerVisualPreview"
+                        zoomFactor: (previewColumn.isImage ? zoomControls.factor : 1)
                         anchors.fill: parent
                         anchors.margins: 8
-                        visible: previewColumn.hasVisualPreview && !previewColumn.previewIsDir && !previewColumn.isPdf
+                        visible: previewColumn.hasVisualPreview && !previewColumn.previewIsDir && !previewColumn.isPaginatedDoc
                         source: previewColumn.visualSource
-                        sourceSize: Qt.size(width, height)
                         fillMode: Image.PreserveAspectFit
                         asynchronous: true
                         smooth: true
@@ -1626,8 +1702,10 @@ FocusScope {
 
                     // Outgoing page, drawn underneath while the next one
                     // loads. Cleared as soon as pdfPreviewImage is Ready.
-                    Image {
+                    ZoomablePreviewImage {
                         id: pdfHoldImage
+                        zoomFactor: zoomControls.factor
+                        enabled: false
                         anchors.fill: parent
                         anchors.margins: 8
                         visible: previewColumn.pdfHoldSource !== ""
@@ -1639,17 +1717,18 @@ FocusScope {
                         smooth: true
                     }
 
-                    // PDF preview
-                    Image {
+                    // PDF / E-book preview
+                    ZoomablePreviewImage {
                         id: pdfPreviewImage
+                        objectName: "millerPdfPreviewImage"
+                        zoomFactor: zoomControls.factor
                         anchors.fill: parent
                         anchors.margins: 8
-                        visible: previewColumn.isPdf
+                        visible: previewColumn.isPaginatedDoc
                             && previewColumn.pdfPreviewAvailable
                             && previewColumn.pdfPreview.localPath !== ""
                             && previewColumn.pdfPreview.error === ""
                         source: previewColumn.pdfImageSource
-                        sourceSize: Qt.size(width * Screen.devicePixelRatio, height * Screen.devicePixelRatio)
                         fillMode: Image.PreserveAspectFit
                         asynchronous: true
                         smooth: true
@@ -1685,6 +1764,7 @@ FocusScope {
                         anchors.fill: parent
                         visible: pdfPreviewImage.visible
                         acceptedButtons: Qt.NoButton
+                        enabled: zoomControls.factor <= 1
                         onWheel: (wheel) => previewColumn.handlePdfWheel(wheel)
                     }
 
@@ -1768,7 +1848,7 @@ FocusScope {
 
                         Text {
                             anchors.centerIn: parent
-                            text: previewColumn.isPdf ? "Rendering PDF..." : "Loading preview..."
+                            text: previewColumn.isPaginatedDoc ? ("Rendering " + previewColumn.docKindLabel + "...") : "Loading preview..."
                             color: Theme.text
                             font.pointSize: Theme.fontSmall
                         }
@@ -1783,14 +1863,14 @@ FocusScope {
                         Image {
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: 64; height: 64
-                            source: "image://icon/" + (previewColumn.fileProps.iconName || (previewColumn.isPdf ? "application-pdf" : "image-x-generic")) + "?theme=" + config.iconTheme + "&r=" + config.iconRevision
+                            source: Theme.fileIconSource((previewColumn.fileProps.iconName || (previewColumn.isPdf ? "application-pdf" : "x-office-document")), previewColumn.fileProps.name, 48, false)
                             sourceSize: Qt.size(64, 64)
                             asynchronous: true
                         }
 
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: previewColumn.isPdf ? "PDF preview could not be loaded" : "Preview could not be loaded"
+                            text: previewColumn.isPaginatedDoc ? (previewColumn.docKindLabel + " preview could not be loaded") : "Preview could not be loaded"
                             color: Theme.subtext
                             font.pointSize: Theme.fontSmall
                         }
@@ -1802,7 +1882,7 @@ FocusScope {
                         anchors.fill: parent
                         anchors.margins: 6
                         visible: previewColumn.isText && !previewColumn.isTable && !previewColumn.hasVisualPreview
-                            && !previewColumn.previewIsDir && !previewColumn.isPdf && !previewColumn.isArchive
+                            && !previewColumn.previewIsDir && !previewColumn.isPaginatedDoc && !previewColumn.isArchive
                         clip: true
                         interactive: true
                         boundsMovement: Flickable.StopAtBounds
@@ -1825,6 +1905,16 @@ FocusScope {
 
                         TextEdit {
                             id: textArea
+                            objectName: "millerPreviewText"
+                            Keys.onShortcutOverride: event => {
+                                if (config.keyEventMatches("focus_previous_column", event.key, event.modifiers)) event.accepted = true
+                            }
+                            Keys.onPressed: event => {
+                                if (config.keyEventMatches("focus_previous_column", event.key, event.modifiers)) {
+                                    root.ensureCurrentColumnFocus()
+                                    event.accepted = true
+                                }
+                            }
                             readOnly: true
                             selectByMouse: true
                             width: previewColumn.isMarkdown ? textPreviewFlick.markdownWidth : Math.max(implicitWidth, textPreviewFlick.width)
@@ -1847,7 +1937,7 @@ FocusScope {
                             color: Theme.text
                             wrapMode: previewColumn.isMarkdown ? TextEdit.WrapAtWordBoundaryOrAnywhere : TextEdit.NoWrap
                             font.family: previewColumn.isMarkdown ? Qt.application.font.family : "monospace"
-                            font.pointSize: Theme.fontSmall - 1
+                            font.pointSize: (Theme.fontSmall - 1) * zoomControls.factor
 
                             onCursorRectangleChanged: {
                                 var r = cursorRectangle
@@ -1872,12 +1962,14 @@ FocusScope {
                     }
 
                     CsvTable {
+                        id: previewTable
+                        objectName: "millerPreviewTable"
                         anchors.fill: parent
                         anchors.margins: 6
                         visible: previewColumn.isText && previewColumn.isTable && !previewColumn.hasVisualPreview
-                            && !previewColumn.previewIsDir && !previewColumn.isPdf && !previewColumn.isArchive
+                            && !previewColumn.previewIsDir && !previewColumn.isPaginatedDoc && !previewColumn.isArchive
                         table: visible ? previewColumn.textPreview.table : ({})
-                        fontSize: Theme.fontSmall - 1
+                        fontSize: (Theme.fontSmall - 1) * zoomControls.factor
                     }
 
                     Text {
@@ -1890,7 +1982,7 @@ FocusScope {
                             && !previewColumn.textPreview.isBinary
                             && !previewColumn.textPreview.usesBat
                             && !previewColumn.textHighlightAvailable
-                        text: runtimeFeatures.installHint("textHighlight")
+                        text: typeof runtimeFeatures !== "undefined" && runtimeFeatures ? runtimeFeatures.installHint("textHighlight") : ""
                         color: Theme.subtext
                         font.pointSize: Theme.fontSmall
                         wrapMode: Text.WrapAtWordBoundaryOrAnywhere
@@ -1900,13 +1992,13 @@ FocusScope {
                     Column {
                         anchors.centerIn: parent
                         spacing: 10
-                        visible: previewColumn.isPdf
+                        visible: previewColumn.isPaginatedDoc
                             && (!previewColumn.pdfPreviewAvailable || previewColumn.pdfPreview.error !== "")
 
                         Image {
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: 72; height: 72
-                            source: "image://icon/" + (previewColumn.fileProps.iconName || "application-pdf") + "?theme=" + config.iconTheme + "&r=" + config.iconRevision
+                            source: Theme.fileIconSource((previewColumn.fileProps.iconName || (previewColumn.isPdf ? "application-pdf" : "x-office-document")), previewColumn.fileProps.name, 48, false)
                             sourceSize: Qt.size(72, 72)
                             asynchronous: true
                         }
@@ -1915,8 +2007,8 @@ FocusScope {
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: 220
                             text: previewColumn.pdfPreviewAvailable
-                                ? "PDF preview is unavailable for this file"
-                                : "PDF preview support is unavailable"
+                                ? (previewColumn.docKindLabel + " preview is unavailable for this file")
+                                : (previewColumn.docKindLabel + " preview support is unavailable")
                             color: Theme.text
                             font.pointSize: Theme.fontSmall
                             wrapMode: Text.WrapAtWordBoundaryOrAnywhere
@@ -1929,7 +2021,9 @@ FocusScope {
                             textFormat: Text.PlainText
                             text: previewColumn.pdfPreview.error !== ""
                                 ? previewColumn.pdfPreview.error
-                                : runtimeFeatures.installHint("pdfPreview")
+                                : (typeof runtimeFeatures !== "undefined" && runtimeFeatures
+                                    ? runtimeFeatures.installHint(previewColumn.isPdf ? "pdfPreview" : (previewColumn.docKindLabel === "DjVu" ? "djvuPreview" : "ebookPreview"))
+                                    : "")
                             color: Theme.subtext
                             font.pointSize: Theme.fontSmall
                             wrapMode: Text.WrapAtWordBoundaryOrAnywhere
@@ -1957,7 +2051,7 @@ FocusScope {
 
                             Text {
                                 width: parent.width
-                                visible: !previewColumn.fontPreview.valid
+                                visible: !previewLoader.loading && !previewColumn.fontPreview.valid
                                 textFormat: Text.PlainText
                                 text: previewColumn.fontPreview.error || "Unable to load this font"
                                 color: Theme.error
@@ -2045,15 +2139,15 @@ FocusScope {
                         spacing: 10
                         visible: !previewColumn.previewIsDir && !previewColumn.isArchive
                             && !previewColumn.hasVisualPreview && !previewColumn.isText
-                            && !previewColumn.isPdf && !previewColumn.isFont
+                            && !previewColumn.isPaginatedDoc && !previewColumn.isFont
                             && previewColumn.previewFilePath !== ""
 
                         Image {
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: 64; height: 64
                             source: previewColumn.fileProps.iconName
-                                ? ("image://icon/" + previewColumn.fileProps.iconName + "?theme=" + config.iconTheme + "&r=" + config.iconRevision)
-                                : ("image://icon/text-x-generic?theme=" + config.iconTheme + "&r=" + config.iconRevision)
+                                ? Theme.fileIconSource(previewColumn.fileProps.iconName, previewColumn.fileProps.name, 64, false)
+                                : Theme.fileIconSource("text-x-generic", "", 48, false)
                             sourceSize: Qt.size(64, 64)
                             asynchronous: true
                         }

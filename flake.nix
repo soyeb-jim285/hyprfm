@@ -161,8 +161,9 @@
             "--prefix"
             "PATH"
             ":"
-            (pkgs.lib.makeBinPath [
-              pkgs.rsync
+            (pkgs.lib.makeBinPath (
+              [
+                pkgs.rsync
               pkgs.glib # gio
               pkgs.xdg-utils
               pkgs.wl-clipboard
@@ -193,7 +194,10 @@
               pkgs.bat
               pkgs.md4c # md2html, for rendered Markdown previews
               pkgs.poppler-utils # pdftoppm, pdfinfo
-            ])
+            ]
+            ++ pkgs.lib.optional (pkgs ? mupdf-headless) pkgs.mupdf-headless.bin # mutool, for EPUB/MOBI/FB2/CBZ/XPS previews
+            ++ pkgs.lib.optional (pkgs ? djvulibre) pkgs.djvulibre.bin # ddjvu, djvused, for DjVu previews
+            ))
 
             # File and folder icons come from the system icon theme via
             # QIcon::setThemeName() (default "Adwaita", falling back through
@@ -254,6 +258,13 @@
         {
           default = pkgs.mkShell {
             inputsFrom = [ self.packages.${system}.hyprfm ];
+            packages = with pkgs; [
+              poppler-utils
+              bat
+              md4c
+            ]
+            ++ pkgs.lib.optional (pkgs ? mupdf-headless) pkgs.mupdf-headless.bin
+            ++ pkgs.lib.optional (pkgs ? djvulibre) pkgs.djvulibre.bin;
           };
         }
       );

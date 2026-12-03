@@ -3,36 +3,41 @@
 #include <QQuickAsyncImageProvider>
 #include <QQuickImageResponse>
 #include <QImage>
+#include <QMutex>
 #include <QSize>
-#include <QRunnable>
 #include <QString>
+#include <atomic>
+#include <memory>
 
-class PdfPreviewResponse : public QQuickImageResponse, public QRunnable
+class QRunnable;
+class QThreadPool;
+
+class PdfPreviewResponse : public QQuickImageResponse
 {
     Q_OBJECT
 
 public:
-    PdfPreviewResponse(const QString &id, const QSize &requestedSize);
+    struct SharedState {
+        QMutex mutex;
+        PdfPreviewResponse *owner = nullptr;
+        QRunnable *task = nullptr;
+        std::atomic_bool cancelled{false};
+        QString path;
+        int page = 0;
+        QSize requestedSize;
+    };
 
-    void run() override;
+    PdfPreviewResponse(const QString &id, const QSize &requestedSize);
+    ~PdfPreviewResponse() override;
+
+    void cancel() override;
     QQuickTextureFactory *textureFactory() const override;
+    void completeWithImage(QImage image);
 
 private:
-    // Emits finished() on this object's own thread, never from run(). On a
-    // cache hit run() is done in microseconds, so a direct emit could land
-    // before the caller of requestImageResponse() has connected to it, and
-    // the image would never arrive.
-    void finish();
-    // Returns true and fills m_image when this page is already rendered.
-    bool tryCache(const QString &key);
-    // Same, from the on-disk cache of rendered pages; fills the memory cache
-    // on the way through.
-    bool tryDiskCache(const QString &key);
-    void writeDiskCache(const QString &key, const QByteArray &jpeg);
-
-    QString m_id;
-    QSize m_requestedSize;
+    std::shared_ptr<SharedState> m_state;
     QImage m_image;
+    QThreadPool *m_pool = nullptr;
 };
 
 class PdfPreviewProvider : public QQuickAsyncImageProvider
@@ -40,4 +45,6 @@ class PdfPreviewProvider : public QQuickAsyncImageProvider
 public:
     QQuickImageResponse *requestImageResponse(const QString &id,
                                               const QSize &requestedSize) override;
+
+    static void clearMemoryCacheForTesting();
 };

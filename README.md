@@ -73,11 +73,14 @@ HyprFM is a Qt6/QML file manager designed to feel native on Hyprland: lightweigh
 
 - **Grid view** with adjustable column count (`Ctrl+Scroll` to zoom)
 - **Detailed view** with sortable columns, image/video thumbnails, and folder item counts
+- **Compact view** (`Ctrl+4`): small icons beside filenames, arranged in columns that fill downwards and scroll sideways
 - **Miller columns** (`Ctrl+2`): parent · current · live preview, the macOS Finder favorite
 - **Image and video thumbnails** in detailed and Miller views
-- **Quick preview** (`Space`): full-screen overlay for images, video (poster frame), PDFs, text and rendered Markdown, with metadata sidebar
+- **Quick preview** (`Space`): full-screen overlay for images, video (poster frame), PDFs, e-books and comics (EPUB, MOBI, AZW/AZW3, FB2, CBZ/CBT, XPS/OXPS, DjVu), text and rendered Markdown, with metadata sidebar
+- **Preview zoom**: 25–400% in quick preview and the Miller preview pane, with a slider, `Ctrl+Scroll`, and `Ctrl+0` to reset while the preview has focus. Zoom stays with that preview when switching files; magnified images and PDF pages scroll.
+- **Computer**: open the sidebar shortcut or `computer:///` for drive cards with device icons, used-space bars, and free/total capacity. Double-click or press Enter to open a drive; its menu also offers mount and unmount actions.
 - **Split pane** (`F3`): work in two directories side by side
-- **Built-in terminal** (`F4`): a shell under the file view, on Ghostty's terminal core (libghostty-vt), with mouse selection, `Ctrl+Shift+C`/`Ctrl+Shift+V`, and mouse support for programs like htop and vim
+- **Built-in terminal** (`F4`): a shell under the file view (in split view, each pane has its own, started in that pane's folder), on Ghostty's terminal core (libghostty-vt), with mouse selection, `Ctrl+Shift+C`/`Ctrl+Shift+V`, and mouse support for programs like htop and vim
 
 <div align="center">
 
@@ -110,8 +113,8 @@ HyprFM is a Qt6/QML file manager designed to feel native on Hyprland: lightweigh
 
 ### Look & feel
 
-- **TOML themes** with live reload — Catppuccin Mocha/Latte and Rose Pine/Moon/Dawn bundled
-- **Built-in SVG icon set** (90+ Lucide-style icons rendered via Qt Shapes)
+- **TOML themes** with live reload — 105 bundled themes, including the complete 95-theme Strata catalog
+- **Strata icon pack** with theme-colored Lucide icons and 354 Catppuccin file-type icons; light/dark brand palettes or the theme accent
 - **Configurable corner radius**, fonts, animation duration
 - **Wayland compositor blur** on Hyprland plus native KWin blur on KDE Plasma
 
@@ -127,6 +130,8 @@ HyprFM is a Qt6/QML file manager designed to feel native on Hyprland: lightweigh
 - **md4c** for better Markdown previews (via `md2html`; without it Qt's own renderer is used, which handles raw HTML less well)
 - **ffmpeg** for video poster thumbnails
 - **Poppler** for PDF page previews
+- **MuPDF** (`mutool`) for EPUB, MOBI, AZW, FictionBook, CBZ/CBT, and XPS previews
+- **DjVuLibre** (`ddjvu`, `djvused`) for DjVu previews
 
 <div align="center">
 
@@ -272,7 +277,7 @@ The Flatpak and Nix recipes build the built-in terminal (they bring their own Zi
 | **Built-in terminal (build)** | `zig` 0.17 and network access during the build: CMake downloads a pinned Ghostty commit and Zig fetches its dependencies. Without `zig` on `PATH` the terminal is left out; `-DHYPRFM_TERMINAL=OFF` leaves it out on purpose. |
 | **Required (runtime)** | `qt6-base`, `qt6-declarative`, `qt6-svg`, `qt6-wayland`, `glib2`, `xdg-utils` |
 | **Archives** | `tar`, `gzip`, `bzip2`, `xz`, `zstd`, `zip`, `unzip`, `p7zip` (`7z`), `libarchive` (`bsdtar`). Compress and extract call these by name, so a missing one only breaks that format. |
-| **Optional** | `kwindowsystem` / `KF6WindowSystem` (native KDE blur), `wl-clipboard` (clipboard on Wayland), `fd` (fast search), `bat` (syntax highlighting), `md4c` (rendered Markdown previews via `md2html`; see the note below), `git` (git status overlays), `gvfs` (SFTP/SMB/MTP; not needed for the trash), `gvfs-smb` (SMB), `gvfs-mtp` (Android/MTP phones), `ffmpeg` (video thumbnails), `exiftool` (metadata sidebar), `udisks2` (device mounting), `poppler` / `poppler-utils` (PDF previews via `pdftoppm`) |
+| **Optional** | `kwindowsystem` / `KF6WindowSystem` (native KDE blur), `wl-clipboard` (clipboard on Wayland), `fd` (fast search), `bat` (syntax highlighting), `md4c` (rendered Markdown previews via `md2html`; see the note below), `git` (git status overlays), `gvfs` (SFTP/SMB/MTP; not needed for the trash), `gvfs-smb` (SMB), `gvfs-mtp` (Android/MTP phones), `ffmpeg` (video thumbnails), `exiftool` (metadata sidebar), `udisks2` (device mounting), `poppler` / `poppler-utils` (PDF previews via `pdftoppm`), `mupdf` (`mutool` for EPUB/MOBI/FB2/CBZ/XPS previews), `djvulibre` (`ddjvu`/`djvused` for DjVu previews) |
 
 A note on Markdown previews: `md2html` ships in the `md4c` package on Arch
 and Alpine, and in `pkgs.md4c` on Nix. Debian and Ubuntu package md4c's
@@ -300,6 +305,7 @@ install is needed there.
 | `F5` | Refresh |
 | `Ctrl+Return` | Open in a new tab |
 | `Ctrl+Shift+Return` | Open in the split pane |
+| `Ctrl+D` | Add the selected folder (or the current one) to Favourites; also in the right-click menu |
 | `Type any letter` | Type-ahead jump to file |
 
 ### Views
@@ -309,18 +315,36 @@ install is needed there.
 | `Ctrl+1` | Grid view |
 | `Ctrl+2` | Miller column view |
 | `Ctrl+3` | Detailed view |
-| `Ctrl+Scroll` | Zoom (icon size or row height); also Settings → Layout → Icon Size |
+| `Ctrl+4` | Compact view |
+| `Ctrl+Scroll` | Zoom the file view under the pointer (Grid icons 32–512 px, or row height in Compact, Detailed and Miller; Grid icons also `Ctrl+Alt++` / `Ctrl+Alt+-`, and `Ctrl+Alt+0` to reset); zoom content over a preview |
+| `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Increase / decrease / reset interface text size; in a focused preview they zoom the preview instead |
+| `Ctrl+Shift+Scroll` | Resize interface text across the window (Grid icons keep their size; the cells grow with the text) |
 | `Space` | Quick preview |
 | `F3` | Toggle split pane |
-| `F4` | Toggle the built-in terminal |
+| `F4` | Toggle the active pane's built-in terminal; each split pane has its own |
 | `F9` | Toggle sidebar |
 | `Ctrl+H` | Toggle hidden files |
 | `Ctrl+Shift+B` | Toggle transparency |
 | `F6` / `Shift+F6` | Focus next / previous pane |
+| `Ctrl+Left` / `Ctrl+Right` | Move focus between Miller columns; Ctrl+Left returns from preview without changing the folder |
+| `Ctrl+Shift+C` / `Ctrl+Shift+X` | Copy / move the selection into the other split pane |
 | `Ctrl+Alt+Left` / `Ctrl+Alt+Right` | Focus left / right pane |
 | `Ctrl+,` | Settings |
 | `Ctrl+Shift+,` | Open `config.toml` in your editor |
 | `Ctrl+?` | Keyboard shortcut reference |
+
+Mouse and touchpad wheel input, independent preview zoom, Compact's sideways
+scrolling, extra-pane transfers, and terminal-aware key routing work across
+views. Pane shortcuts leave editors and dialogs alone. Closing the active extra
+pane keeps its folder and file selection. Each split pane has its own terminal
+under it: `F4` or Open in Terminal starts it in that pane's folder, reopening it
+takes its shell to that pane's current folder, clicking into a terminal makes its
+pane active, and closing the split closes the other pane's terminal with it.
+Explicit shortcut customizations remain in effect.
+
+Code previews choose a light or dark syntax palette with the app theme and refresh
+when the theme changes. Computer's List and Column drive cards have a bounded width,
+and their capacity bars use the sidebar's track and warning colors.
 
 ### Tabs & windows
 
@@ -345,8 +369,9 @@ reusing a tab already showing that pair.
 Only the first window keeps the saved session (tabs + window geometry);
 additional windows start fresh and leave it untouched.
 
-Home (toolbar button, shortcut or sidebar entry) closes an open split and
-shows Home across the full window.
+Home in the sidebar, other quick-access entries, bookmarks, and mounted drives
+open in the active pane and keep an existing split. The toolbar Home button
+and Home keyboard shortcut show Home across the full window.
 
 Right-click empty space in a split and choose **Save Split to Bookmarks**, or
 select two folders and choose **Save as Split View**, to keep both paths and
@@ -364,11 +389,11 @@ Run `hyprfm --help` for the full list of flags and environment variables.
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / Cut / Paste |
 | `Ctrl+A` | Select all |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / Redo |
-| `F2` | Rename |
+| `F2` | Rename in place (Enter applies, Escape cancels); several selected files open Bulk Rename |
 | `Delete` | Move to trash |
 | `Shift+Delete` | Permanent delete |
-| `Ctrl+Shift+N` | New folder |
-| `Ctrl+N` | New file |
+| `Ctrl+Shift+N` | New folder, named in place (Escape keeps "New Folder") |
+| `Ctrl+N` | New file, named in place |
 | `Alt+Return` | Properties |
 | `Ctrl+Alt+T` | Open terminal here (`$TERMINAL`, or the built-in one with `builtin_terminal = true`) |
 | `Shift+F10` | Context menu |
@@ -385,11 +410,14 @@ Config lives at `~/.config/hyprfm/config.toml`. On first run HyprFM writes it fu
 [general]
 # theme = "catppuccin-mocha"   # active theme; filename in themes/ without .toml
                                # "pywal" follows ~/.cache/wal/colors.json live
-light_theme = "catppuccin-latte"  # the Dark Mode switch in Settings flips
-dark_theme = "catppuccin-mocha"   # between these two
-icon_theme = "Adwaita"         # system icon theme fallback
+light_theme = "catppuccin-latte"  # the toolbar sun/moon button and the Dark
+dark_theme = "catppuccin-mocha"   # Mode switch in Settings flip between these
+icon_theme = "Strata"          # bundled icons; installed icon packs also work
+file_icon_colors = "brand"      # Strata file icons: brand | theme
 font_family = ""               # UI font; empty = desktop font
-default_view = "grid"          # grid | detailed | miller
+font_size = 0                  # UI text size in points; 0 = desktop size
+default_view = "grid"          # grid | detailed | miller | compact
+compact_full_names = false    # widen Compact columns to show complete filenames
 show_hidden = false
 builtin_terminal = false       # Open in Terminal uses the F4 panel instead of $TERMINAL
 dependency_startup_check = true # warn on startup when a required tool is missing
@@ -402,7 +430,7 @@ position = "left"
 width = 200
 visible = true
 # Quick-access entries to hide. Valid names:
-# "Home", "Recents", "Trash", "Network", "Pictures", "Downloads"
+# "Home", "Computer", "Recents", "Trash", "Network", "Pictures", "Downloads"
 hidden_quick_access = []
 
 [appearance]
@@ -458,10 +486,18 @@ shortcut = "Ctrl+E"                 # optional; runs the action on the selection
 
 ## 🎨 Theming
 
-Themes are plain TOML files. Nothing is hardcoded in the binary. Five themes
-ship in `/usr/share/hyprfm/themes/*.toml` — `catppuccin-mocha`,
-`catppuccin-latte`, `rose-pine`, `rose-pine-moon` and `rose-pine-dawn`. Copy one
-as a starting point:
+For theme-aware folder and file icons, select **Strata** under Settings →
+Look & Feel → Icon Pack. **File icon colors** switches between brand palettes
+and the theme accent. See the [icon pack notes](src/icons/README.md).
+
+Themes are plain TOML files. Nothing is hardcoded in the binary. The ten original
+themes and all 95 Strata themes ship in `/usr/share/hyprfm/themes/*.toml`.
+Strata themes use `strata-` names, such as `strata-tokyo-night`,
+`strata-catppuccin-frappe`, `strata-azure-glow`, and `strata-nord-light`. Choose
+them in Settings → Appearance, or set `theme = "strata-tokyo-night"` under
+`[general]`. See the [theme catalog notes](themes/README.md) for the color
+mapping, terminal palettes, source, and licensing. Copy any theme as a starting
+point:
 
 ```sh
 cp /usr/share/hyprfm/themes/catppuccin-mocha.toml ~/.config/hyprfm/themes/mytheme.toml
@@ -501,8 +537,8 @@ Themes reload live on save.
 
 ### Light and dark
 
-Name two themes as a pair and the Dark Mode switch in Settings flips between
-them:
+Name two themes as a pair, and the sun/moon button in the toolbar (or the Dark
+Mode switch in Settings) flips between them:
 
 ```toml
 [general]
