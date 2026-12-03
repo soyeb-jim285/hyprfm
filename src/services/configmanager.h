@@ -58,6 +58,9 @@ class ConfigManager : public QObject
     Q_PROPERTY(bool transparencyEnabled READ transparencyEnabled NOTIFY configChanged)
     Q_PROPERTY(double transparencyLevel READ transparencyLevel NOTIFY configChanged)
     Q_PROPERTY(bool animationsEnabled READ animationsEnabled NOTIFY configChanged)
+    Q_PROPERTY(bool alternatingRows READ alternatingRows NOTIFY configChanged)
+    Q_PROPERTY(bool selectionBorder READ selectionBorder NOTIFY configChanged)
+    Q_PROPERTY(bool flushRows READ flushRows NOTIFY configChanged)
     Q_PROPERTY(int animDurationFast READ animDurationFast NOTIFY configChanged)
     Q_PROPERTY(int animDuration READ animDuration NOTIFY configChanged)
     Q_PROPERTY(int animDurationSlow READ animDurationSlow NOTIFY configChanged)
@@ -146,6 +149,9 @@ public:
     bool transparencyEnabled() const;
     double transparencyLevel() const;
     bool animationsEnabled() const;
+    bool alternatingRows() const;
+    bool selectionBorder() const;
+    bool flushRows() const;
     int animDurationFast() const;
     int animDuration() const;
     int animDurationSlow() const;
@@ -264,6 +270,9 @@ private:
     bool m_transparencyEnabled;
     double m_transparencyLevel;
     bool m_animationsEnabled;
+    bool m_alternatingRows;
+    bool m_selectionBorder;
+    bool m_flushRows;
     int m_animDurationFast;
     int m_animDuration;
     int m_animDurationSlow;

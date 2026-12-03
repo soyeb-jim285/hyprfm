@@ -343,8 +343,8 @@ FocusScope {
 
                 Rectangle {
                     anchors.fill: parent
-                    anchors.margins: 2
-                    radius: Theme.radiusSmall
+                    anchors.margins: config.flushRows ? 0 : 2
+                    radius: config.flushRows ? 0 : Theme.radiusSmall
                     color: {
                         if (parentDelegate.isCurrentDir)
                             return parentMa.containsMouse
@@ -352,7 +352,7 @@ FocusScope {
                                 : Qt.rgba(Theme.surface.r, Theme.surface.g, Theme.surface.b, 0.72)
                         if (parentMa.containsMouse)
                             return Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.05)
-                        if (parentDelegate.index % 2 === 1)
+                        if (config.alternatingRows && parentDelegate.index % 2 === 1)
                             return Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.025)
                         return "transparent"
                     }
@@ -866,8 +866,8 @@ FocusScope {
 
                 Rectangle {
                     anchors.fill: parent
-                    anchors.margins: 2
-                    radius: Theme.radiusSmall
+                    anchors.margins: config.flushRows ? 0 : 2
+                    radius: config.flushRows ? 0 : Theme.radiusSmall
                     opacity: currentDelegate.dragStarted ? 0.5 : 1.0
                     color: {
                         if (folderDropArea.containsDrag)
@@ -876,12 +876,12 @@ FocusScope {
                             return Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.2)
                         if (currentDelegateMa.containsMouse)
                             return Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.05)
-                        if (currentDelegate.index % 2 === 1)
+                        if (config.alternatingRows && currentDelegate.index % 2 === 1)
                             return Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.025)
                         return "transparent"
                     }
-                    border.color: folderDropArea.containsDrag ? Theme.accent : (currentDelegate.isSelected ? Theme.accent : "transparent")
-                    border.width: folderDropArea.containsDrag ? 2 : (currentDelegate.isSelected ? 1 : 0)
+                    border.color: folderDropArea.containsDrag ? Theme.accent : (currentDelegate.isSelected && config.selectionBorder ? Theme.accent : "transparent")
+                    border.width: folderDropArea.containsDrag ? 2 : (currentDelegate.isSelected && config.selectionBorder ? 1 : 0)
 
                     Row {
                         anchors.fill: parent

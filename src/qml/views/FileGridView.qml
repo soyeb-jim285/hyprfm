@@ -835,9 +835,9 @@ GridView {
             }
             Behavior on color { ColorAnimation { duration: Theme.animDuration } }
             border.color: folderDropArea.containsDrag ? Theme.accent
-                        : delegateItem.isSelected ? Theme.accent : "transparent"
+                        : delegateItem.isSelected && config.selectionBorder ? Theme.accent : "transparent"
             border.width: folderDropArea.containsDrag ? 2
-                        : delegateItem.isSelected ? 2 : 0
+                        : delegateItem.isSelected && config.selectionBorder ? 2 : 0
         }
 
         MouseArea {

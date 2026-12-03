@@ -375,6 +375,9 @@ void ConfigManager::setDefaults()
     m_transparencyEnabled = true;
     m_transparencyLevel = 1.0;
     m_animationsEnabled = true;
+    m_alternatingRows = true;
+    m_selectionBorder = true;
+    m_flushRows = false;
     m_animDurationFast = 100;
     m_animDuration = 200;
     m_animDurationSlow = 350;
@@ -567,6 +570,12 @@ void ConfigManager::loadConfig()
             m_transparencyLevel = qBound(0.0, *v, 1.0);
         if (auto v = config["appearance"]["animations_enabled"].value<bool>())
             m_animationsEnabled = *v;
+        if (auto v = config["appearance"]["alternating_rows"].value<bool>())
+            m_alternatingRows = *v;
+        if (auto v = config["appearance"]["selection_border"].value<bool>())
+            m_selectionBorder = *v;
+        if (auto v = config["appearance"]["flush_rows"].value<bool>())
+            m_flushRows = *v;
         if (auto v = config["appearance"]["anim_duration_fast"].value<int64_t>())
             m_animDurationFast = qBound(0, static_cast<int>(*v), 1000);
         if (auto v = config["appearance"]["anim_duration"].value<int64_t>())
@@ -843,6 +852,14 @@ radius_large = 12
 transparency_enabled = true
 transparency_level = 1.0
 
+# Striped rows in the detailed and Miller views.
+alternating_rows = true
+# Accent outline around selected items (the tinted fill stays either way).
+selection_border = true
+# Square, gapless rows without dividers in the detailed and Miller views,
+# so adjacent selected rows form one block. Off = inset, rounded rows.
+flush_rows = false
+
 # Animations. Durations in milliseconds; curves are Qt easing names:
 # Linear | InCubic | OutCubic | InOutCubic | OutBack | InOutQuad | OutQuad
 # | OutExpo | InOutExpo | Bezier
@@ -1106,6 +1123,9 @@ QString ConfigManager::configPath() const { return m_configPath; }
 bool ConfigManager::transparencyEnabled() const { return m_transparencyEnabled; }
 double ConfigManager::transparencyLevel() const { return m_transparencyLevel; }
 bool ConfigManager::animationsEnabled() const { return m_animationsEnabled; }
+bool ConfigManager::alternatingRows() const { return m_alternatingRows; }
+bool ConfigManager::selectionBorder() const { return m_selectionBorder; }
+bool ConfigManager::flushRows() const { return m_flushRows; }
 int ConfigManager::animDurationFast() const { return m_animDurationFast; }
 int ConfigManager::animDuration() const { return m_animDuration; }
 int ConfigManager::animDurationSlow() const { return m_animDurationSlow; }
@@ -1445,6 +1465,9 @@ void ConfigManager::saveSettings(const QVariantMap &settings)
         || settings.contains("transparencyEnabled")
         || settings.contains("transparencyLevel")
         || settings.contains("animationsEnabled")
+        || settings.contains("alternatingRows")
+        || settings.contains("selectionBorder")
+        || settings.contains("flushRows")
         || settings.contains("animDurationFast")
         || settings.contains("animDuration")
         || settings.contains("animDurationSlow")
@@ -1477,6 +1500,15 @@ void ConfigManager::saveSettings(const QVariantMap &settings)
         m_animationsEnabled = settings.contains("animationsEnabled")
             ? settings.value("animationsEnabled").toBool()
             : m_animationsEnabled;
+        m_alternatingRows = settings.contains("alternatingRows")
+            ? settings.value("alternatingRows").toBool()
+            : m_alternatingRows;
+        m_selectionBorder = settings.contains("selectionBorder")
+            ? settings.value("selectionBorder").toBool()
+            : m_selectionBorder;
+        m_flushRows = settings.contains("flushRows")
+            ? settings.value("flushRows").toBool()
+            : m_flushRows;
 
         toml::table appearance;
         if (auto existingAppearance = config["appearance"].as_table())
@@ -1488,6 +1520,9 @@ void ConfigManager::saveSettings(const QVariantMap &settings)
         appearance.insert_or_assign("transparency_enabled", m_transparencyEnabled);
         appearance.insert_or_assign("transparency_level", m_transparencyLevel);
         appearance.insert_or_assign("animations_enabled", m_animationsEnabled);
+        appearance.insert_or_assign("alternating_rows", m_alternatingRows);
+        appearance.insert_or_assign("selection_border", m_selectionBorder);
+        appearance.insert_or_assign("flush_rows", m_flushRows);
 
         if (settings.contains("animDurationFast"))
             m_animDurationFast = qBound(0, settings.value("animDurationFast").toInt(), 1000);
