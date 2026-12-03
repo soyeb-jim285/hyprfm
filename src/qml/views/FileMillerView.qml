@@ -1505,6 +1505,7 @@ FocusScope {
                     objectName: "millerPreviewZoom"
                     width: parent.width
                     scope: previewColumn
+                    wheelScope: previewArea
                     scrollTarget: previewColumn.isImage ? visualPreview : previewColumn.isPdf ? pdfPreviewImage
                         : previewColumn.isTable ? previewTable : textPreviewFlick
                     pageWheel: previewColumn.isPdf ? previewColumn.handlePdfWheel : null

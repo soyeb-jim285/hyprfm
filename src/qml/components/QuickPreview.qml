@@ -733,6 +733,7 @@ FocusScope {
                 objectName: "quickPreviewZoom"
                 Layout.fillWidth: true
                 scope: root
+                wheelScope: previewViewport
                 scrollTarget: root.isImage ? visualPreview : root.isPdf ? pdfPreviewImage
                     : root.isTable ? previewTable : textPreviewFlick
                 pageWheel: root.isPdf ? root.handlePdfWheel : null
@@ -745,6 +746,7 @@ FocusScope {
                 spacing: 16
 
                 Rectangle {
+                    id: previewViewport
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     radius: Theme.radiusMedium

@@ -40,8 +40,9 @@ private slots:
         QCOMPARE(roles.value(DeviceModel::RemovableRole),    QByteArray("removable"));
         QCOMPARE(roles.value(DeviceModel::MountedRole),      QByteArray("mounted"));
         QCOMPARE(roles.value(DeviceModel::BackendRole),      QByteArray("backend"));
+        QCOMPARE(roles.value(DeviceModel::FileSystemTypeRole), QByteArray("fileSystemType"));
 
-        QCOMPARE(roles.size(), 9);
+        QCOMPARE(roles.size(), 10);
     }
 
     void testRootDevicePresent()
