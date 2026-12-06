@@ -2189,7 +2189,12 @@ ApplicationWindow {
                 onOpened: {
                     appSearchField.text = ""
                     appChooserDialog.searchText = ""
-                    appChooserDialog.allApps = root.paneBaseModel(root.activePane).allInstalledApps()
+                    var fileModel = root.paneBaseModel(root.activePane)
+                    appChooserDialog.allApps = appChooserDialog.makeDefault
+                        && appChooserDialog.mimeType !== null
+                        && appChooserDialog.mimeType !== ""
+                        ? fileModel.availableApps(appChooserDialog.mimeType)
+                        : fileModel.allInstalledApps()
                     appSearchField.inputItem.forceActiveFocus()
                 }
 
@@ -2833,6 +2838,7 @@ ApplicationWindow {
                                             appChooserDialogLoader.active = true
                                             root.appChooserDialog.filePath = propertiesDialog.props.path || ""
                                             root.appChooserDialog.mimeType = propertiesDialog.props.mimeType || ""
+                                            root.appChooserDialog.makeDefault = false
                                             root.appChooserDialog.open()
                                         }
                                     }
@@ -3266,6 +3272,7 @@ ApplicationWindow {
                     appChooserDialogLoader.active = true
                     root.appChooserDialog.filePath = path
                     root.appChooserDialog.mimeType = mimeType
+                    root.appChooserDialog.makeDefault = false
                     root.appChooserDialog.open()
                 }
 
