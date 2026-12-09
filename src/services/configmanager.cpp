@@ -1075,6 +1075,14 @@ void ConfigManager::setIconThemeFallback(const QString &theme)
     if (m_iconTheme.isEmpty())
         emit configChanged();
 }
+void ConfigManager::onDesktopSettingChanged(const QString &ns, const QString &key, const QDBusVariant &value)
+{
+    if (ns == QLatin1String("org.gnome.desktop.interface") && key == QLatin1String("icon-theme")) {
+        const QString theme = value.variant().toString().trimmed();
+        setIconThemeFallback(theme.isEmpty() ? QStringLiteral("Adwaita") : theme);
+    }
+}
+
 QString ConfigManager::fontFamily() const { return m_fontFamily; }
 QString ConfigManager::defaultView() const { return m_defaultView; }
 QString ConfigManager::splitOrientation() const { return m_splitOrientation; }

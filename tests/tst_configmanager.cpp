@@ -344,6 +344,40 @@ private slots:
         QVERIFY(QFile::exists(path + ".sample"));   // the reference is still refreshed
     }
 
+    void testUnsetIconThemeFollowsDesktopSettingChanged()
+    {
+        QTemporaryDir dir;
+        ConfigManager mgr(dir.path() + "/config.toml");
+        mgr.setIconThemeFallback("Papirus");
+        QSignalSpy changed(&mgr, &ConfigManager::configChanged);
+
+        mgr.onDesktopSettingChanged("org.gnome.desktop.interface", "icon-theme",
+                                    QDBusVariant(QString("Yaru-dark")));
+        QCOMPARE(mgr.iconTheme(), QString("Yaru-dark"));
+        QCOMPARE(changed.count(), 1);
+
+        // other keys and namespaces are ignored; an emptied setting falls back to Adwaita
+        mgr.onDesktopSettingChanged("org.gnome.desktop.interface", "gtk-theme", QDBusVariant(QString("x")));
+        mgr.onDesktopSettingChanged("org.freedesktop.appearance", "icon-theme", QDBusVariant(QString("x")));
+        QCOMPARE(mgr.iconTheme(), QString("Yaru-dark"));
+        mgr.onDesktopSettingChanged("org.gnome.desktop.interface", "icon-theme", QDBusVariant(QString()));
+        QCOMPARE(mgr.iconTheme(), QString("Adwaita"));
+    }
+
+    void testConfiguredIconThemeIgnoresDesktopSettingChanged()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/config.toml";
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("[general]\nicon_theme = \"Papirus\"\n");
+        f.close();
+        ConfigManager mgr(path);
+        mgr.onDesktopSettingChanged("org.gnome.desktop.interface", "icon-theme",
+                                    QDBusVariant(QString("Yaru-dark")));
+        QCOMPARE(mgr.iconTheme(), QString("Papirus"));
+    }
+
     void testDefaultValues()
     {
         QTemporaryDir dir;
