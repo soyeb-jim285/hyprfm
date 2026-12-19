@@ -1288,15 +1288,22 @@ ApplicationWindow {
     }
 
     function showContextMenuForActiveSelection() {
+        // Menu key toggles: pressing it while the menu is open closes it,
+        // like a second right-click on the same target does for the mouse.
+        if (root.contextMenu && root.contextMenu.visible) {
+            root.contextMenu.close()
+            return
+        }
+
         var positionSource = root.activeFileView() || contentArea
         var mapped = positionSource.mapToItem(null, positionSource.width / 2, positionSource.height / 2)
         var items = root.getSelectedItems(root.activePane)
         if (items.length > 0) {
-            root.showContextMenuForPane(root.activePane, items[0].path, items[0].isDir, Qt.point(mapped.x, mapped.y))
+            root.showContextMenuForPane(root.activePane, items[0].path, items[0].isDir, Qt.point(mapped.x, mapped.y), true)
             return
         }
 
-        root.showContextMenuForPane(root.activePane, "", true, Qt.point(mapped.x, mapped.y))
+        root.showContextMenuForPane(root.activePane, "", true, Qt.point(mapped.x, mapped.y), true)
     }
 
     function openRenameDialogForPath(path) {
@@ -4009,7 +4016,7 @@ ApplicationWindow {
             root.quickPreview.reloadAfterUnlock()
     }
 
-    function showContextMenuForPane(pane, filePath, isDirectory, position) {
+    function showContextMenuForPane(pane, filePath, isDirectory, position, fromKeyboard) {
         root.setActivePane(pane)
 
         var currentDir = panePath(pane)
@@ -4025,7 +4032,7 @@ ApplicationWindow {
                 && selectedItems[0].isDir && selectedItems[1].isDir
             ? [selectedItems[0].path, selectedItems[1].path]
             : []
-        menu.popup(position.x, position.y)
+        menu.popup(position.x, position.y, fromKeyboard)
     }
 
     function openPathInSplitView(path) {
