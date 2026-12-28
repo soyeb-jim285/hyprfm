@@ -1575,6 +1575,18 @@ void ConfigManager::saveSettings(const QVariantMap &settings)
     emit configChanged();
 }
 
+static QString folderSortKey(const QString &path)
+{
+    // Strip only trailing separators on local paths. Keep / and remote URIs intact.
+    if (!path.startsWith(QLatin1Char('/')))
+        return path;
+
+    qsizetype end = path.size();
+    while (end > 1 && path.at(end - 1) == QLatin1Char('/'))
+        --end;
+    return path.left(end);
+}
+
 QString ConfigManager::folderSortStorePath() const
 {
     return QFileInfo(m_configPath).dir().filePath(QStringLiteral("folder_sort.json"));
@@ -1596,7 +1608,11 @@ void ConfigManager::loadFolderSort()
     bool pruned = false;
     const QJsonObject obj = doc.object();
     for (auto it = obj.constBegin(); it != obj.constEnd(); ++it) {
-        const QString path = it.key();
+        const QString path = folderSortKey(it.key());
+        // Older stores can contain both spellings. Prefer the key without a slash.
+        if (path != it.key() && obj.contains(path))
+            continue;
+
         // Prune stale local paths that no longer exist. Non-local locations
         // (trash:/, sftp://, …) are kept since they can't be stat'd.
         if (path.startsWith(QLatin1Char('/')) && !QFileInfo::exists(path)) {
@@ -1633,15 +1649,21 @@ void ConfigManager::saveFolderSort() const
 
 QString ConfigManager::folderSortBy(const QString &path) const
 {
-    if (m_rememberSortPerFolder && m_folderSort.contains(path))
-        return m_folderSort.value(path).value(QStringLiteral("by")).toString();
+    if (m_rememberSortPerFolder) {
+        const auto it = m_folderSort.constFind(folderSortKey(path));
+        if (it != m_folderSort.cend())
+            return it->value(QStringLiteral("by")).toString();
+    }
     return m_sortBy;
 }
 
 bool ConfigManager::folderSortAscending(const QString &path) const
 {
-    if (m_rememberSortPerFolder && m_folderSort.contains(path))
-        return m_folderSort.value(path).value(QStringLiteral("ascending")).toBool();
+    if (m_rememberSortPerFolder) {
+        const auto it = m_folderSort.constFind(folderSortKey(path));
+        if (it != m_folderSort.cend())
+            return it->value(QStringLiteral("ascending")).toBool();
+    }
     return m_sortAscending;
 }
 
@@ -1651,7 +1673,7 @@ void ConfigManager::setFolderSort(const QString &path, const QString &sortBy,
     if (path.isEmpty())
         return;
 
-    m_folderSort.insert(path, QVariantMap{
+    m_folderSort.insert(folderSortKey(path), QVariantMap{
         {QStringLiteral("by"), sortBy},
         {QStringLiteral("ascending"), ascending},
     });
