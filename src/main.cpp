@@ -1119,23 +1119,28 @@ int main(int argc, char *argv[])
         auto *fsModel = new FileSystemModel(w);
         fsModel->setShowHidden(config->showHidden());
         fsModel->setHiddenLast(config->hiddenLast());
+        fsModel->setFoldersFirst(config->foldersFirst());
         fsModel->setRootPath(initialPrimaryPath);
         auto *splitFsModel = new FileSystemModel(w);
         splitFsModel->setShowHidden(config->showHidden());
         splitFsModel->setHiddenLast(config->hiddenLast());
+        splitFsModel->setFoldersFirst(config->foldersFirst());
         if (activeTab && activeTab->splitViewEnabled())
             splitFsModel->setRootPath(initialSecondaryPath);
         auto *millerParentModel = new FileSystemModel(w);
         millerParentModel->setShowHidden(config->showHidden());
         millerParentModel->setHiddenLast(config->hiddenLast());
+        millerParentModel->setFoldersFirst(config->foldersFirst());
         auto *millerPreviewModel = new FileSystemModel(w);
         millerPreviewModel->setShowHidden(config->showHidden());
         millerPreviewModel->setHiddenLast(config->hiddenLast());
+        millerPreviewModel->setFoldersFirst(config->foldersFirst());
         mark("fsModels populated");
         QObject::connect(config, &ConfigManager::configChanged, w,
                          [=]() {
             for (FileSystemModel *model : {fsModel, splitFsModel, millerParentModel, millerPreviewModel}) {
                 model->setHiddenLast(config->hiddenLast());
+                model->setFoldersFirst(config->foldersFirst());
                 model->setShowHidden(config->showHidden());
             }
         });

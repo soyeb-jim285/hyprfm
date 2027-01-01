@@ -1,4 +1,5 @@
 #include <QTest>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QElapsedTimer>
 #include <QStorageInfo>
@@ -11,6 +12,8 @@
 #include <QFileInfo>
 #include <QProcess>
 #include <QUuid>
+#include <fcntl.h>
+#include <sys/stat.h>
 #include "models/filesystemmodel.h"
 #include "services/xdgtrash.h"
 #include "services/gitstatusservice.h"
@@ -515,6 +518,186 @@ private slots:
 
         model.sortByColumn("name", false);
         QCOMPARE(names(), QStringList({"docs", ".conf", "b.txt", "a.txt", ".a.txt"}));
+    }
+
+    void testFoldersFirstCanBeTurnedOff()
+    {
+        TestDir dir;
+        dir.createDir("docs");
+        dir.createFiles({"a.txt", "z.txt"});
+
+        FileSystemModel model;
+        model.setSynchronousReload(true);
+        model.setRootPath(dir.path());
+        auto names = [&] {
+            QStringList out;
+            for (int i = 0; i < model.rowCount(); ++i)
+                out << model.data(model.index(i), FileSystemModel::FileNameRole).toString();
+            return out;
+        };
+
+        // Folders first is the default.
+        QCOMPARE(names(), QStringList({"docs", "a.txt", "z.txt"}));
+
+        model.setFoldersFirst(false);
+        QCOMPARE(names(), QStringList({"a.txt", "docs", "z.txt"}));
+        // Still mixed after the sort changes.
+        model.sortByColumn("name", false);
+        QCOMPARE(names(), QStringList({"z.txt", "docs", "a.txt"}));
+
+        model.setFoldersFirst(true);
+        QCOMPARE(names(), QStringList({"docs", "z.txt", "a.txt"}));
+    }
+
+    void testMixedFoldersAndFilesSortByModifiedTime()
+    {
+        TestDir dir;
+        dir.createDir("old-dir");
+        dir.createDir("new-dir");
+        dir.createFiles({"mid.txt", "newest.txt"});
+        const struct { const char *name; long secs; } times[] = {
+            {"old-dir", 1000000000}, {"mid.txt", 1100000000},
+            {"new-dir", 1200000000}, {"newest.txt", 1300000000},
+        };
+        for (const auto &t : times) {
+            const struct timespec ts[2] = {{t.secs, 0}, {t.secs, 0}};
+            QVERIFY(utimensat(AT_FDCWD, dir.filePath(t.name).toLocal8Bit().constData(), ts, 0) == 0);
+        }
+
+        FileSystemModel model;
+        model.setSynchronousReload(true);
+        model.setFoldersFirst(false);
+        model.setRootPath(dir.path());
+        model.sortByColumn("modified", true);
+
+        QStringList names;
+        for (int i = 0; i < model.rowCount(); ++i)
+            names << model.data(model.index(i), FileSystemModel::FileNameRole).toString();
+        // Newest first, folders and files interleaved by date.
+        QCOMPARE(names, QStringList({"newest.txt", "new-dir", "mid.txt", "old-dir"}));
+    }
+
+    // Sorting by Type with folders mixed in: a folder is one type of its own,
+    // not keyed on the suffix of its name ("backup.zip" is a folder, not a ZIP).
+    void testTypeSortGroupsFoldersWhenMixed()
+    {
+        TestDir dir;
+        dir.createDir("docs");
+        dir.createDir("backup.zip");
+        dir.createFiles({"a.zip", "z.zip", "notes.txt", "Makefile"});
+
+        FileSystemModel model;
+        model.setSynchronousReload(true);
+        model.setRootPath(dir.path());
+        auto names = [&] {
+            QStringList out;
+            for (int i = 0; i < model.rowCount(); ++i)
+                out << model.data(model.index(i), FileSystemModel::FileNameRole).toString();
+            return out;
+        };
+
+        // With folders first nothing changes: the same keys as before.
+        model.sortByColumn("type", true);
+        QCOMPARE(names(), QStringList({"docs", "backup.zip", "Makefile", "notes.txt", "a.zip", "z.zip"}));
+
+        model.setFoldersFirst(false);
+        QCOMPARE(names(), QStringList({"backup.zip", "docs", "Makefile", "notes.txt", "a.zip", "z.zip"}));
+        // Descending flips the groups too, folders last.
+        model.sortByColumn("type", false);
+        QCOMPARE(names(), QStringList({"z.zip", "a.zip", "notes.txt", "Makefile", "docs", "backup.zip"}));
+    }
+
+    // The same with hidden entries last: they stay after everything visible,
+    // in both directions, and sort among themselves the same way.
+    void testTypeSortWithHiddenLast()
+    {
+        TestDir dir;
+        dir.createDir("docs");
+        dir.createDir(".cache.zip");
+        dir.createFiles({"a.zip", ".b.zip", "notes.txt"});
+
+        FileSystemModel model;
+        model.setSynchronousReload(true);
+        model.setShowHidden(true);
+        model.setHiddenLast(true);
+        model.setFoldersFirst(false);
+        model.setRootPath(dir.path());
+        auto names = [&] {
+            QStringList out;
+            for (int i = 0; i < model.rowCount(); ++i)
+                out << model.data(model.index(i), FileSystemModel::FileNameRole).toString();
+            return out;
+        };
+
+        model.sortByColumn("type", true);
+        QCOMPARE(names(), QStringList({"docs", "notes.txt", "a.zip", ".cache.zip", ".b.zip"}));
+        model.sortByColumn("type", false);
+        QCOMPARE(names(), QStringList({"a.zip", "notes.txt", "docs", ".b.zip", ".cache.zip"}));
+    }
+
+    // The Trash (and remote) listings sort their own copies of the entries.
+    // With folders mixed in, a folder is a type of its own ahead of the file
+    // types there too, not an entry whose type text happens to be "folder" and
+    // sorts between "C source code" and "Plain text document".
+    void testTrashTypeSortGroupsFoldersWhenMixed()
+    {
+        QTemporaryDir home;
+        QVERIFY(home.isValid());
+        const QByteArray oldHome = qgetenv("HOME");
+        const QByteArray oldData = qgetenv("XDG_DATA_HOME");
+        qputenv("HOME", home.path().toUtf8());
+        qputenv("XDG_DATA_HOME", (home.path() + "/.local/share").toUtf8());
+        auto restoreEnvironment = qScopeGuard([&] {
+            if (oldHome.isNull())
+                qunsetenv("HOME");
+            else
+                qputenv("HOME", oldHome);
+            if (oldData.isNull())
+                qunsetenv("XDG_DATA_HOME");
+            else
+                qputenv("XDG_DATA_HOME", oldData);
+        });
+
+        const QString root = home.path() + "/.local/share/Trash";
+        QVERIFY(QDir().mkpath(root + "/files"));
+        QVERIFY(QDir().mkpath(root + "/info"));
+        auto trashed = [&](const QString &name, bool dir) {
+            if (dir) {
+                QVERIFY(QDir().mkpath(root + "/files/" + name));
+            } else {
+                QFile f(root + "/files/" + name);
+                QVERIFY(f.open(QIODevice::WriteOnly));
+                f.write("x");
+            }
+            QFile info(root + "/info/" + name + ".trashinfo");
+            QVERIFY(info.open(QIODevice::WriteOnly | QIODevice::Text));
+            info.write(QStringLiteral("[Trash Info]\nPath=/old/%1\nDeletionDate=2026-11-01T10:00:00\n")
+                           .arg(name).toUtf8());
+        };
+        trashed("a.c", false);
+        trashed("n.txt", false);
+        trashed("zdir", true);
+
+        FileSystemModel model;
+        model.setFoldersFirst(false);
+        model.sortByColumn("type", true);
+        model.setRootPath(QStringLiteral("trash:///"));
+        auto mine = [&] {
+            QStringList out;
+            for (int i = 0; i < model.rowCount(); ++i) {
+                // Only this trash: the scan also covers the trash of every
+                // mounted volume, which may hold files of the same names.
+                const QString path = model.data(model.index(i), FileSystemModel::FilePathRole).toString();
+                if (path.startsWith(root + "/files/"))
+                    out << model.data(model.index(i), FileSystemModel::FileNameRole).toString();
+            }
+            return out;
+        };
+        QTRY_COMPARE_WITH_TIMEOUT(mine().size(), 3, 5000);
+        QCOMPARE(mine().first(), QStringLiteral("zdir"));
+
+        model.sortByColumn("type", false);
+        QTRY_COMPARE_WITH_TIMEOUT(mine().last(), QStringLiteral("zdir"), 5000);
     }
 
     void testSizeTextUsesLocaleDecimalSeparator()

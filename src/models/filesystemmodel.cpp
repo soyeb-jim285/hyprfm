@@ -1063,6 +1063,16 @@ void FileSystemModel::setHiddenLast(bool last)
         reload();
 }
 
+void FileSystemModel::setFoldersFirst(bool first)
+{
+    if (m_foldersFirst == first)
+        return;
+    m_foldersFirst = first;
+    m_sortFlags.setFlag(QDir::DirsFirst, first);
+    if (!m_rootPath.isEmpty())
+        reload();
+}
+
 void FileSystemModel::sortByColumn(const QString &column, bool ascending)
 {
     if (m_sortColumn == column && m_sortAscending == ascending)
@@ -1071,7 +1081,9 @@ void FileSystemModel::sortByColumn(const QString &column, bool ascending)
     m_sortColumn = column;
     m_sortAscending = ascending;
 
-    QDir::SortFlags flags = QDir::DirsFirst | QDir::IgnoreCase;
+    QDir::SortFlags flags = QDir::IgnoreCase;
+    if (m_foldersFirst)
+        flags |= QDir::DirsFirst;
     if (column == "name")
         flags |= QDir::Name;
     else if (column == "size")
@@ -1308,7 +1320,8 @@ QList<FileSystemModel::Entry> FileSystemModel::readLocalEntries(const QString &r
 // Mirrors QDir's own ordering: directories first when asked, size largest
 // first, time newest first, ties broken by name, and Reversed flipping
 // everything but the dirs-first rule. hiddenLast puts dotfiles after the
-// rest of their group (folders or files), also regardless of Reversed.
+// rest of their group, also regardless of Reversed. A group is the folders
+// and the files, or the whole listing when folders do not come first.
 void FileSystemModel::sortEntries(QList<Entry> &entries, QDir::SortFlags flags, bool hiddenLast)
 {
     const int sortBy = flags & QDir::SortByMask;
@@ -1352,8 +1365,14 @@ void FileSystemModel::sortEntries(QList<Entry> &entries, QDir::SortFlags flags, 
             c = ea.size == eb.size ? 0 : (ea.size > eb.size ? -1 : 1);
         else if (sortBy == QDir::Time)
             c = ea.modifiedMs == eb.modifiedMs ? 0 : (ea.modifiedMs > eb.modifiedMs ? -1 : 1);
-        else if (byType)
-            c = a.type.compare(b.type);
+        else if (byType) {
+            // Mixed in with files, folders are one type of their own rather
+            // than keyed on the suffix of their name ("backup.zip" is a folder).
+            if (!dirsFirst && (ea.isDir || eb.isDir))
+                c = ea.isDir == eb.isDir ? 0 : (ea.isDir ? -1 : 1);
+            else
+                c = a.type.compare(b.type);
+        }
         if (c == 0)
             c = a.name.compare(b.name);
         return reversed ? c > 0 : c < 0;
@@ -1589,7 +1608,7 @@ void FileSystemModel::applyRemoteReload(const QString &rootPath, const QByteArra
     std::sort(entries.begin(), entries.end(), [this, &collator](const QVariantMap &lhs, const QVariantMap &rhs) {
         const bool lhsDir = lhs.value(QStringLiteral("isDir")).toBool();
         const bool rhsDir = rhs.value(QStringLiteral("isDir")).toBool();
-        if (lhsDir != rhsDir)
+        if (m_foldersFirst && lhsDir != rhsDir)
             return lhsDir > rhsDir;
         if (m_hiddenLast) {
             const bool lhsHidden = lhs.value(QStringLiteral("fileName")).toString().startsWith(QLatin1Char('.'));
@@ -1607,8 +1626,13 @@ void FileSystemModel::applyRemoteReload(const QString &rootPath, const QByteArra
             const QDateTime rightModified = rhs.value(QStringLiteral("fileModified")).toDateTime();
             comparison = (leftModified < rightModified) ? -1 : (leftModified > rightModified ? 1 : 0);
         } else if (m_sortColumn == QStringLiteral("type")) {
-            comparison = collator.compare(lhs.value(QStringLiteral("fileType")).toString(),
-                                          rhs.value(QStringLiteral("fileType")).toString());
+            // Folders mixed in with files are a type of their own, ahead of the
+            // file types, as in local listings (their text is just "folder").
+            if (!m_foldersFirst && lhsDir != rhsDir)
+                comparison = lhsDir ? -1 : 1;
+            else
+                comparison = collator.compare(lhs.value(QStringLiteral("fileType")).toString(),
+                                              rhs.value(QStringLiteral("fileType")).toString());
         } else {
             comparison = collator.compare(lhs.value(QStringLiteral("fileName")).toString(),
                                           rhs.value(QStringLiteral("fileName")).toString());
@@ -1860,7 +1884,7 @@ void FileSystemModel::reloadTrash()
     std::sort(m_trashEntries.begin(), m_trashEntries.end(), [this, &collator](const QVariantMap &lhs, const QVariantMap &rhs) {
         const bool lhsDir = lhs.value("isDir").toBool();
         const bool rhsDir = rhs.value("isDir").toBool();
-        if (lhsDir != rhsDir)
+        if (m_foldersFirst && lhsDir != rhsDir)
             return lhsDir > rhsDir;
         if (m_hiddenLast) {
             const bool lhsHidden = lhs.value(QStringLiteral("fileName")).toString().startsWith(QLatin1Char('.'));
@@ -1878,7 +1902,12 @@ void FileSystemModel::reloadTrash()
             const QDateTime rightModified = rhs.value("fileModified").toDateTime();
             comparison = (leftModified < rightModified) ? -1 : (leftModified > rightModified ? 1 : 0);
         } else if (m_sortColumn == "type") {
-            comparison = collator.compare(lhs.value("fileType").toString(), rhs.value("fileType").toString());
+            // Folders mixed in with files are a type of their own, ahead of the
+            // file types, as in local listings (their text is just "folder").
+            if (!m_foldersFirst && lhsDir != rhsDir)
+                comparison = lhsDir ? -1 : 1;
+            else
+                comparison = collator.compare(lhs.value("fileType").toString(), rhs.value("fileType").toString());
         } else {
             comparison = collator.compare(lhs.value("fileName").toString(), rhs.value("fileName").toString());
         }

@@ -31,6 +31,18 @@ private slots:
         QCOMPARE(restored.bookmarks(), QStringList({"~/Documents", "~/Downloads"}));
     }
 
+    void testFoldersFirst()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/config.toml";
+        ConfigManager mgr(path);
+        QCOMPARE(mgr.foldersFirst(), true);
+        mgr.saveSettings({{"foldersFirst", false}});
+        QCOMPARE(ConfigManager(path).foldersFirst(), false);
+        mgr.saveSettings({{"foldersFirst", true}});
+        QCOMPARE(ConfigManager(path).foldersFirst(), true);
+    }
+
     // A config.toml that does not parse must not be replaced by the two
     // bookmark tables alone, wiping the user's settings.
     void testBrokenConfigIsNotOverwrittenByBookmarks()
@@ -287,6 +299,7 @@ private slots:
         QCOMPARE(fromTemplate.sortBy(), defaults.sortBy());
         QCOMPARE(fromTemplate.sortAscending(), defaults.sortAscending());
         QCOMPARE(fromTemplate.rememberSortPerFolder(), defaults.rememberSortPerFolder());
+        QCOMPARE(fromTemplate.foldersFirst(), defaults.foldersFirst());
         QCOMPARE(fromTemplate.dependencyStartupCheck(), defaults.dependencyStartupCheck());
         QCOMPARE(fromTemplate.sidebarPosition(), defaults.sidebarPosition());
         QCOMPARE(fromTemplate.sidebarWidth(), defaults.sidebarWidth());
