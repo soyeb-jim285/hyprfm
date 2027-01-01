@@ -1355,6 +1355,40 @@ private slots:
         QCOMPARE(mgr2.folderSortAscending(dir.path()), false);
     }
 
+    void testFolderSortIgnoresTrailingSlashes()
+    {
+        QTemporaryDir dir;
+        const QString config = dir.filePath("config.toml");
+        ConfigManager mgr(config);
+        mgr.setFolderSort(dir.path() + "/", "modified", false);
+        QCOMPARE(mgr.folderSortBy(dir.path()), QString("modified"));
+        QCOMPARE(mgr.folderSortAscending(dir.path()), false);
+
+        mgr.setFolderSort(dir.path(), "size", true);
+        ConfigManager reloaded(config);
+        QCOMPARE(reloaded.folderSortBy(dir.path() + "/"), QString("size"));
+        QCOMPARE(reloaded.folderSortAscending(dir.path() + "//"), true);
+    }
+
+    void testFolderSortLoadsLegacyKeys()
+    {
+        QTemporaryDir dir;
+        QFile store(dir.filePath("folder_sort.json"));
+        QVERIFY(store.open(QIODevice::WriteOnly));
+        store.write(QString("{\"%1/\":{\"by\":\"modified\",\"ascending\":false},"
+                            "\"/\":{\"by\":\"size\"},\"//\":{\"by\":\"type\"},"
+                            "\"sftp://host/path/\":{\"by\":\"type\"}}")
+                        .arg(dir.path()).toUtf8());
+        store.close();
+
+        ConfigManager mgr(dir.filePath("config.toml"));
+        QCOMPARE(mgr.folderSortBy(dir.path()), QString("modified"));
+        QCOMPARE(mgr.folderSortAscending(dir.path()), false);
+        QCOMPARE(mgr.folderSortBy("/"), QString("size"));
+        QCOMPARE(mgr.folderSortBy("sftp://host/path/"), QString("type"));
+        QCOMPARE(mgr.folderSortBy("sftp://host/path"), QString("name"));
+    }
+
     void testFolderSortIgnoredWhenRememberOff()
     {
         QTemporaryDir dir;
