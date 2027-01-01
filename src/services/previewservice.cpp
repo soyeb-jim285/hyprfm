@@ -11,9 +11,12 @@
 #include <QFont>
 #include <QFontDatabase>
 #include <QFontInfo>
+#include <QImageReader>
+#include <QMimeDatabase>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QRawFont>
+#include <QSet>
 #include <QStandardPaths>
 #include <QTextDocument>
 #include <QThreadPool>
@@ -682,6 +685,28 @@ bool PreviewService::pdfPreviewAvailable() const
 {
     return !QStandardPaths::findExecutable(QStringLiteral("pdftoppm")).isEmpty()
         && !QStandardPaths::findExecutable(QStringLiteral("pdfinfo")).isEmpty();
+}
+
+bool PreviewService::supportsImagePreview(const QString &mimeType) const
+{
+    if (!mimeType.startsWith(QLatin1String("image/")))
+        return false;
+
+    // MIME types describe the file, not which decoders Qt can load. Formats
+    // such as DXF can have an image MIME type and a readable text body.
+    static const auto supported = [] {
+        QSet<QString> types{QStringLiteral("image/svg+xml")}; // Rendered by the thumbnail provider.
+        const QMimeDatabase mimeDb;
+        for (const QByteArray &name : QImageReader::supportedMimeTypes()) {
+            const QString mimeName = QString::fromLatin1(name);
+            types.insert(mimeName);
+            const QMimeType mime = mimeDb.mimeTypeForName(mimeName);
+            if (mime.isValid())
+                types.insert(mime.name());
+        }
+        return types;
+    }();
+    return supported.contains(mimeType);
 }
 
 void PreviewService::refreshSupport()

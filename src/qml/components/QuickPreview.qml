@@ -95,7 +95,7 @@ Item {
     readonly property bool isTrashUri: filePath.startsWith("trash:///")
     readonly property bool isRemoteUri: fileOps.isRemotePath(filePath)
     readonly property string _mime: fileProps.mimeType || ""
-    readonly property bool isImage: !isRemoteUri && !isDirectory && _mime.startsWith("image/")
+    readonly property bool isImage: !isRemoteUri && !isDirectory && previewService.supportsImagePreview(_mime)
     // SVGs need explicit routing through the thumbnail provider (QSvgRenderer
     // path). Qt's default Image handler treats viewBox-only SVGs as 0×0.
     readonly property bool isSvg: isImage && _mime === "image/svg+xml"
@@ -110,31 +110,9 @@ Item {
             return true
         return ["ttf", "otf", "woff", "woff2"].indexOf(fileExtension) >= 0
     }
-    readonly property bool isText: {
-        if (isRemoteUri || isDirectory || isPdf || isImage || isVideo || isAudio || isArchive || isFont)
-            return false
-        if (_mime.startsWith("text/"))
-            return true
-        var textMimes = [
-            "application/json", "application/xml", "application/x-yaml",
-            "application/toml", "application/x-shellscript",
-            "application/javascript", "application/typescript",
-            "application/x-tex", "application/x-makefile",
-            "application/x-desktop", "application/x-ruby",
-            "application/x-perl", "application/x-python"
-        ]
-        if (textMimes.indexOf(_mime) >= 0)
-            return true
-        // Fallback: extensionless files and known text extensions not covered by MIME
-        if (fileExtension === "")
-            return true
-        var textExt = ["txt", "md", "json", "yaml", "yml", "toml", "ini", "cfg", "conf",
-                       "sh", "bash", "zsh", "fish", "py", "js", "ts", "tsx", "jsx",
-                       "css", "html", "htm", "xml", "c", "cpp", "h", "hpp", "rs",
-                       "go", "java", "tex", "rb", "lua", "vim", "log", "diff",
-                       "patch", "cmake", "qml", "mk", "desktop"]
-        return textExt.indexOf(fileExtension) >= 0
-    }
+    // The worker checks the bytes for binary data before displaying a sample.
+    readonly property bool isText: filePath !== "" && !isRemoteUri && !isDirectory
+        && !isPdf && !isImage && !isVideo && !isAudio && !isArchive && !isFont
     // The service decides what it rendered: md2html failing falls back to
     // bat, and highlighted source must keep the monospace no-wrap
     // treatment rather than be laid out as a document on the strength of an
@@ -877,6 +855,7 @@ Item {
 
                             TextEdit {
                                 id: textArea
+                                objectName: "quickPreviewText"
                                 readOnly: true
                                 selectByMouse: true
                                 width: root.isMarkdown ? textPreviewFlick.width : Math.max(implicitWidth, textPreviewFlick.width)

@@ -26,6 +26,7 @@ public:
     void setMetadataExtractor(MetadataExtractor *extractor);
 
     bool pdfPreviewAvailable() const;
+    Q_INVOKABLE bool supportsImagePreview(const QString &mimeType) const;
 
     // Async entry point. `kind` is one of "text", "pdf", "archive",
     // "directory", or "" for metadata only. Results arrive on previewReady;
