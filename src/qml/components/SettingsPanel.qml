@@ -98,6 +98,7 @@ Window {
     // Must stay in sync with the quick-access entries in Sidebar.qml.
     readonly property var quickAccessNames: ["Home", "Recents", "Trash", "Network", "Pictures", "Downloads"]
     property var draftHiddenQuickAccess: config.hiddenQuickAccess
+    property var draftHiddenDevices: config.hiddenDevices
     property string draftSidebarPosition: config.sidebarPosition
     property string draftSplitOrientation: config.splitOrientation
     property int draftSidebarWidth: currentSidebarWidth
@@ -139,6 +140,11 @@ Window {
             hasMinimize: allButtons.indexOf("minimize") >= 0,
             hasMaximize: allButtons.indexOf("maximize") >= 0
         }
+    }
+
+    function showHiddenDevice(name) {
+        draftHiddenDevices = draftHiddenDevices.filter(function(n) { return n !== name })
+        applySettingsNow()
     }
 
     function setQuickAccessVisible(name, visible) {
@@ -299,6 +305,7 @@ Window {
         draftSidebarVisible = true
         draftSidebarHeader = "name"
         draftHiddenQuickAccess = []
+        draftHiddenDevices = []
         draftSidebarPosition = defaultSidebarPosition
         draftSplitOrientation = "vertical"
         draftSidebarWidth = defaultSidebarWidth
@@ -359,6 +366,7 @@ Window {
             draftSidebarVisible = currentSidebarVisible
             draftSidebarHeader = config.sidebarHeader
             draftHiddenQuickAccess = config.hiddenQuickAccess
+            draftHiddenDevices = config.hiddenDevices
             draftSidebarPosition = config.sidebarPosition
             draftSplitOrientation = config.splitOrientation
             draftSidebarWidth = currentSidebarWidth
@@ -445,6 +453,7 @@ Window {
             sidebarVisible: draftSidebarVisible,
             sidebarHeader: draftSidebarHeader,
             hiddenQuickAccess: draftHiddenQuickAccess,
+            hiddenDevices: draftHiddenDevices,
             sidebarPosition: draftSidebarPosition,
             splitOrientation: draftSplitOrientation,
             sidebarWidth: draftSidebarWidth,
@@ -506,6 +515,14 @@ Window {
     Component.onCompleted: {
         root.primeOptionSources()
         root.bindAppearancePreview()
+    }
+
+    Connections {
+        target: config
+        function onConfigChanged() {
+            root.draftHiddenQuickAccess = config.hiddenQuickAccess
+            root.draftHiddenDevices = config.hiddenDevices
+        }
     }
 
     Timer {
@@ -1079,6 +1096,41 @@ Window {
                     onToggled: (value) => {
                         root.setQuickAccessVisible(modelData, value)
                         root.applySettingsNow()
+                    }
+                }
+            }
+
+            Text {
+                visible: root.draftHiddenDevices.length > 0
+                text: "Hidden Devices"
+                color: Theme.accent
+                font.pointSize: Theme.fontSmall
+                font.bold: true
+                Layout.topMargin: 12
+                Layout.bottomMargin: 4
+            }
+
+            Repeater {
+                model: root.draftHiddenDevices
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: modelData
+                        elide: Text.ElideMiddle
+                        color: Q.Theme.textPrimary
+                        font.pixelSize: Q.Theme.fontSize
+                        font.family: Q.Theme.fontFamily
+                    }
+
+                    Q.Button {
+                        text: "Show"
+                        variant: "secondary"
+                        size: "small"
+                        onClicked: root.showHiddenDevice(modelData)
                     }
                 }
             }
