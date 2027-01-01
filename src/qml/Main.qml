@@ -1355,7 +1355,12 @@ ApplicationWindow {
 
         root.renameTargetPath = path
         renameDialogLoader.active = true
-        root.renameDialog.field.text = path.substring(path.lastIndexOf("/") + 1)
+        const name = path.substring(path.lastIndexOf("/") + 1)
+        const directory = getSelectedItems().some(item => item.path === path && item.isDir)
+        const dot = name.lastIndexOf(".")
+        root.renameDialog.field.text = name
+        root.renameDialog.selectionLength = !directory && dot > 0 && dot < name.length - 1
+            ? dot : name.length
         root.renameDialog.open()
     }
 
@@ -1381,6 +1386,13 @@ ApplicationWindow {
         if (root.isShown(root.newFolderDialog) || root.isShown(root.newFileDialog))
             return
 
+        if (!paths.length) {
+            const view = activeSubView()
+            const model = paneModel(activePane)
+            if (!view || !model || model.isLoading || !model.rowCount()) return
+            view.restoreSelection([0], 0)
+            paths = getSelectedPaths()
+        }
         openRenameWorkflow(paths)
     }
 
@@ -1685,6 +1697,7 @@ ApplicationWindow {
             Item {
                 id: renameDialog
                 property alias field: renameField
+                property int selectionLength: 0
                 objectName: "renameDialog"
                 anchors.fill: parent
                 visible: false
@@ -1701,7 +1714,7 @@ ApplicationWindow {
                     renameOpenAnim.start()
                     Qt.callLater(function() {
                         renameField.inputItem.forceActiveFocus()
-                        renameField.inputItem.selectAll()
+                        renameField.inputItem.select(0, renameDialog.selectionLength)
                     })
                     renameField.forceActiveFocus()
                 }
@@ -3873,6 +3886,8 @@ ApplicationWindow {
 
     Shortcut {
         sequence: config.shortcutMap["rename"]
+        enabled: root.isShown(root.renameDialog) || root.isShown(root.bulkRenameDialog)
+            || (!toolbar.pathEditing && !root.editingFolderFilter && !!root.activeSubView()?.activeFocus)
         onActivated: {
             var paths = getSelectedPaths()
             root.toggleRenameWorkflow(paths)

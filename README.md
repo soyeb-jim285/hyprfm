@@ -372,7 +372,7 @@ Run `hyprfm --help` for the full list of flags and environment variables.
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / Cut / Paste |
 | `Ctrl+A` | Select all |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / Redo |
-| `F2` | Rename |
+| `F2` | Rename the selection or first item. File extensions stay outside the highlighted text. |
 | `Delete` | Move to trash |
 | `Shift+Delete` | Permanent delete |
 | `Ctrl+Shift+N` | New folder |

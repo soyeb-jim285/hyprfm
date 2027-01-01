@@ -1896,6 +1896,89 @@ private slots:
         QTRY_VERIFY(item->isVisible());
     }
 
+    void testRenameOnFolderEntry_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<QString>("highlight");
+        QTest::addColumn<bool>("directory");
+        QTest::newRow("grid") << "grid" << "notes.txt" << "notes" << false;
+        QTest::newRow("detailed") << "detailed" << "notes.v2.txt" << "notes.v2" << false;
+        QTest::newRow("miller") << "miller" << "notes.txt" << "notes" << false;
+        QTest::newRow("folder") << "grid" << "docs.v2" << "docs.v2" << true;
+        QTest::newRow("extensionless") << "detailed" << "README" << "README" << false;
+        QTest::newRow("dotfile") << "grid" << ".env" << ".env" << false;
+    }
+
+    void testRenameOnFolderEntry()
+    {
+        QFETCH(QString, mode);
+        QFETCH(QString, name);
+        QFETCH(QString, highlight);
+        QFETCH(bool, directory);
+        App app;
+        const QString folder = app.home.filePath("rename-test");
+        const QString path = folder + "/" + name;
+        QVERIFY(QDir().mkpath(folder));
+        if (directory)
+            QVERIFY(QDir().mkdir(path));
+        else
+            QVERIFY(QFile(path).open(QIODevice::WriteOnly));
+        QVERIFY(app.load());
+        auto *tab = app.tabModel->activeTab();
+        tab->setViewMode(mode);
+        auto *model = app.engine.rootContext()->contextProperty("fsModel").value<FileSystemModel *>();
+        QVERIFY(model);
+        if (name.startsWith('.'))
+            model->setShowHidden(true);
+        tab->navigateTo(folder);
+        QTRY_COMPARE(model->filePath(0), path);
+        QTRY_VERIFY(!model->isLoading());
+        QVariant view;
+        QTRY_VERIFY(QMetaObject::invokeMethod(app.window, "activeSubView", Q_RETURN_ARG(QVariant, view))
+                    && view.value<QQuickItem *>() && view.value<QQuickItem *>()->hasActiveFocus());
+        if (mode != "miller")
+            QCOMPARE(app.window->property("currentSelectedCount").toInt(), 0);
+        QTest::keyClick(app.window, Qt::Key_F2);
+        QTRY_COMPARE(app.window->property("renameTargetPath").toString(), path);
+        QCOMPARE(app.window->property("currentSelectedCount").toInt(), 1);
+        QTRY_VERIFY(app.window->activeFocusItem()
+                    && app.window->activeFocusItem()->property("selectedText").toString() == highlight);
+        QCOMPARE(app.window->activeFocusItem()->property("text").toString(), name);
+        QTest::keyClick(app.window, Qt::Key_X);
+        QCOMPARE(app.window->activeFocusItem()->property("text").toString(), "x" + name.mid(highlight.size()));
+    }
+
+    void testRenameRespectsSelectionAndEmptyFolder()
+    {
+        App app;
+        const QString folder = app.home.filePath("empty");
+        QVERIFY(QDir().mkpath(folder));
+        QVERIFY(app.load());
+        auto *model = app.engine.rootContext()->contextProperty("fsModel").value<FileSystemModel *>();
+        QVERIFY(model);
+        auto *tab = app.tabModel->activeTab();
+        tab->navigateTo(folder);
+        QTRY_COMPARE(model->rootPath(), folder);
+        QTRY_VERIFY(!model->isLoading());
+        QTest::keyClick(app.window, Qt::Key_F2);
+        QVERIFY(app.window->property("renameTargetPath").toString().isEmpty());
+
+        const QString files = app.home.filePath("files");
+        QVERIFY(QDir().mkpath(files));
+        QVERIFY(QFile(files + "/a.txt").open(QIODevice::WriteOnly));
+        QVERIFY(QFile(files + "/b.txt").open(QIODevice::WriteOnly));
+        tab->navigateTo(files);
+        QTRY_COMPARE(model->rowCount(), 2);
+        const QString second = model->filePath(1);
+        QVERIFY(QMetaObject::invokeMethod(app.window, "focusPathInPane",
+                                          Q_ARG(QVariant, QString("primary")),
+                                          Q_ARG(QVariant, second), Q_ARG(QVariant, true)));
+        QTRY_COMPARE(app.window->property("currentSelectedCount").toInt(), 1);
+        QTest::keyClick(app.window, Qt::Key_F2);
+        QTRY_COMPARE(app.window->property("renameTargetPath").toString(), second);
+    }
+
     void testMiddleClickFolder_data()
     {
         QTest::addColumn<QString>("mode");
