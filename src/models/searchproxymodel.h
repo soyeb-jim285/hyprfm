@@ -16,7 +16,7 @@ class SearchProxyModel : public QSortFilterProxyModel
     Q_PROPERTY(int count READ count NOTIFY countChanged)
 
 public:
-    explicit SearchProxyModel(QObject *parent = nullptr);
+    explicit SearchProxyModel(QObject *parent = nullptr, bool wildcardMatching = true);
 
     QString searchQuery() const;
     void setSearchQuery(const QString &query);
@@ -65,4 +65,5 @@ private:
     QString m_sizeFilter;
     QRegularExpression m_regex;
     bool m_isGlob = false;
+    const bool m_wildcardMatching;
 };

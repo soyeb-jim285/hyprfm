@@ -1188,6 +1188,8 @@ int main(int argc, char *argv[])
         context->setContextProperty("millerPreviewModel", millerPreviewModel);
         context->setContextProperty("splitMillerParentModel", splitMillerParentModel);
         context->setContextProperty("splitMillerPreviewModel", splitMillerPreviewModel);
+        context->setContextProperty("folderFilter", new SearchProxyModel(w, false));
+        context->setContextProperty("splitFolderFilter", new SearchProxyModel(w, false));
         context->setContextProperty("searchProxy", searchProxy);
         context->setContextProperty("searchResults", searchResults);
         context->setContextProperty("searchService", searchService);
