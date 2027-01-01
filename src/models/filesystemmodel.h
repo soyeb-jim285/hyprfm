@@ -95,7 +95,7 @@ public:
     Q_INVOKABLE int requestFolderItemCounts(const QStringList &paths);
     Q_INVOKABLE QVariantList availableApps(const QString &mimeType) const;
     Q_INVOKABLE QString defaultApp(const QString &mimeType) const;
-    Q_INVOKABLE QString setDefaultApp(const QString &mimeType, const QString &desktopFile);
+    Q_INVOKABLE void setDefaultApp(const QString &mimeType, const QString &desktopFile);
     Q_INVOKABLE QVariantList allInstalledApps() const;
     Q_INVOKABLE bool setFilePermissions(const QString &path, int ownerAccess, int groupAccess, int otherAccess);
     Q_INVOKABLE QString homePath() const;
@@ -114,6 +114,7 @@ public:
     qint64 diskTotal() const;
 
 signals:
+    void defaultAppFinished(const QString &mimeType, const QString &desktopFile, const QString &error);
     void rootPathChanged();
     void showHiddenChanged();
     void countsChanged();

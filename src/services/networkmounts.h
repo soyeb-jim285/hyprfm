@@ -17,6 +17,14 @@ public:
 
     explicit NetworkMounts(const QByteArray &table) { parse(table); }
 
+    static bool isRemoteType(const QByteArray &type)
+    {
+        return type == "nfs" || type == "nfs4" || type == "cifs"
+            || type == "smb3" || type == "9p" || type == "ceph" || type == "autofs"
+            || type == "fuse.sshfs" || type == "fuse.rclone" || type == "fuse.davfs"
+            || type == "fuse.gvfsd-fuse";
+    }
+
     bool contains(const QString &path) const
     {
         if (!path.startsWith('/'))
@@ -49,11 +57,7 @@ private:
                 continue;
             point.replace("\\040", " ").replace("\\011", "\t").replace("\\012", "\n").replace("\\134", "\\");
             const auto &type = fields.at(sep + 1);
-            const bool remote = type == "nfs" || type == "nfs4" || type == "cifs"
-                || type == "smb3" || type == "9p" || type == "ceph" || type == "autofs"
-                || type == "fuse.sshfs" || type == "fuse.rclone" || type == "fuse.davfs"
-                || type == "fuse.gvfsd-fuse";
-            m_mounts.append({QFile::decodeName(point), remote});
+            m_mounts.append({QFile::decodeName(point), isRemoteType(type)});
         }
     }
     QList<QPair<QString, bool>> m_mounts;

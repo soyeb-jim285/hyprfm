@@ -1,6 +1,7 @@
 #include <QTest>
 #include <QScopeGuard>
 #include "services/networkmounts.h"
+#include "services/filesystemtasks.h"
 #include <QTemporaryDir>
 #include <QElapsedTimer>
 #include <QStorageInfo>
@@ -325,6 +326,66 @@ private slots:
         const auto apps = model.availableApps("text/plain");
         QCOMPARE(apps.size(), 1);
         QCOMPARE(apps.first().toMap().value("desktopFile").toString(), "hyprfm-test.desktop");
+    }
+
+    void testDefaultAppRunsOffGuiThread()
+    {
+        QTemporaryDir bin;
+        QFile gio(bin.filePath("gio"));
+        QVERIFY(gio.open(QIODevice::WriteOnly));
+        gio.write("#!/bin/sh\nif [ $# = 3 ]; then sleep 1; exit 0; fi\n"
+                  "echo 'Default application for text/plain: other.desktop'\n");
+        gio.close();
+        QVERIFY(gio.setPermissions(gio.permissions() | QFileDevice::ExeOwner));
+        const QByteArray oldPath = qgetenv("PATH");
+        const auto restore = qScopeGuard([&] { qputenv("PATH", oldPath); });
+        qputenv("PATH", bin.path().toUtf8() + ':' + oldPath);
+        FileSystemModel model;
+        QSignalSpy finished(&model, &FileSystemModel::defaultAppFinished);
+        QElapsedTimer timer;
+        timer.start();
+        model.setDefaultApp("text/plain", "editor.desktop");
+        QVERIFY(timer.elapsed() < 500);
+        QTRY_COMPARE(finished.count(), 1);
+        QVERIFY(finished.first().at(2).toString().contains("text/plain"));
+    }
+
+    void testDefaultAppWithoutGio()
+    {
+        QTemporaryDir bin;
+        QVERIFY(QFile::link(QStandardPaths::findExecutable("env"), bin.filePath("env")));
+        QFile xdg(bin.filePath("xdg-mime"));
+        QVERIFY(xdg.open(QIODevice::WriteOnly));
+        xdg.write("#!/bin/sh\ncase \"$*\" in\n"
+                  "'default editor.desktop text/plain') exit 0;;\n"
+                  "'query default text/plain') echo editor.desktop;;\n"
+                  "*) exit 1;;\nesac\n");
+        xdg.close();
+        QVERIFY(xdg.setPermissions(xdg.permissions() | QFileDevice::ExeOwner));
+        const QByteArray oldPath = qgetenv("PATH");
+        const auto restore = qScopeGuard([&] { qputenv("PATH", oldPath); });
+        qputenv("PATH", bin.path().toUtf8());
+        FileSystemModel model;
+        QSignalSpy finished(&model, &FileSystemModel::defaultAppFinished);
+        model.setDefaultApp("text/plain", "editor.desktop");
+        QTRY_COMPARE(finished.count(), 1);
+        QCOMPARE(finished.first().at(2).toString(), QString());
+        QCOMPARE(model.defaultApp("text/plain"), QString("editor.desktop"));
+    }
+
+    void testDropMountDecisions()
+    {
+        MountTable table("1 0 0:1 / / rw - ext4 /dev/root rw\n"
+                         "2 1 0:2 / /cloud\\040folder rw - fuse.s3fs bucket rw\n"
+                         "3 1 0:3 / /remote rw - nfs4 host:/dir rw\n"
+                         "4 2 0:4 / /cloud\\040folder/local rw - ext4 /dev/local rw\n");
+        QVERIFY(table.canMoveByDefault({"/a", "/b"}, "/other"));
+        QVERIFY(!table.canMoveByDefault({"/a", "/cloud folder/file"}, "/other"));
+        QVERIFY(!table.canMoveByDefault({"/cloud folder/a"}, "/cloud folder/b"));
+        QVERIFY(!table.canMoveByDefault({"/remote/a"}, "/remote/b"));
+        QVERIFY(table.canMoveByDefault({"/cloud folder/local/a"}, "/cloud folder/local/b"));
+        QVERIFY(!table.canMoveByDefault({"smb://server/share"}, "/other"));
+        QVERIFY(!MountTable(QByteArray{}).canMoveByDefault({"/a"}, "/b"));
     }
 
     void testNetworkMountBoundaries()

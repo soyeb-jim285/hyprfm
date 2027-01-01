@@ -32,11 +32,6 @@
 #include <QCollator>
 #include <algorithm>
 
-// Forward declarations for helpers defined further down (used by methods
-// that appear above their definition site).
-static QString runHostTool(const QString &program, const QStringList &arguments,
-                           int timeoutMs = 3000);
-
 // Natural, case-insensitive ordering for names (file2 before file10). In the
 // "C"/POSIX locale QCollator degrades to a plain byte compare and ignores
 // numeric mode and case-insensitivity, so fall back to English collation
@@ -2213,23 +2208,40 @@ static QStringList applicationDataDirs()
 // Run a host CLI tool, transparently wrapping it in `flatpak-spawn --host`
 // when we're inside a Flatpak sandbox. Returns trimmed stdout. (Default
 // for timeoutMs is on the forward declaration at the top of the file.)
-static QString runHostTool(const QString &program, const QStringList &arguments,
-                           int timeoutMs)
+struct MimeResult
 {
-    auto *proc = new QProcess;
-    auto environment = QProcessEnvironment::systemEnvironment();
-    environment.insert(QStringLiteral("LC_ALL"), QStringLiteral("C"));
-    proc->setProcessEnvironment(environment);
-    startHostToolProcess(proc, program, arguments);
-    if (!proc->waitForFinished(timeoutMs)) {
-        proc->kill();
-        proc->waitForFinished(500);
-        delete proc;
-        return {};
+    QString output;
+    QString error;
+    bool missing = false;
+};
+
+static MimeResult runMimeTool(const QStringList &args, int timeoutMs)
+{
+    QProcess proc;
+    // Set the locale on the host side of flatpak-spawn, too. env returns
+    // 127 for a missing command, distinct from a rejected association.
+    startHostToolProcess(&proc, QStringLiteral("env"), QStringList{"LC_ALL=C"} + args);
+    if (!proc.waitForFinished(timeoutMs)) {
+        const QString message = proc.errorString();
+        proc.kill();
+        proc.waitForFinished(500);
+        return {{}, message};
     }
-    const QString out = QString::fromUtf8(proc->readAllStandardOutput());
-    delete proc;
-    return out;
+    if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
+        const auto message = QString::fromUtf8(proc.readAllStandardError()).trimmed();
+        return {{}, message.isEmpty() ? FileSystemModel::tr("Application association command failed") : message,
+                proc.exitStatus() == QProcess::NormalExit && proc.exitCode() == 127};
+    }
+    return {QString::fromUtf8(proc.readAllStandardOutput()), {}};
+}
+
+static QString mimeInfo(const QString &mimeType)
+{
+    const auto result = runMimeTool({"gio", "mime", mimeType}, 2000);
+    if (!result.missing)
+        return result.output;
+    const auto id = runMimeTool({"xdg-mime", "query", "default", mimeType}, 2000).output.trimmed();
+    return id.isEmpty() ? QString() : QStringLiteral("Default application: ") + id;
 }
 
 static QString desktopFileName(const QString &desktopId)
@@ -2258,11 +2270,7 @@ QVariantList FileSystemModel::availableApps(const QString &mimeType) const
     if (mimeType.isEmpty())
         return apps;
 
-    // Keep gio's headings stable for the parser below without changing
-    // HyprFM's locale. runHostTool still runs it on the host inside Flatpak.
-    QString output = runHostTool(QStringLiteral("env"),
-                                 {QStringLiteral("LC_ALL=C"), QStringLiteral("gio"),
-                                  QStringLiteral("mime"), mimeType});
+    const QString output = mimeInfo(mimeType);
 
     // Parse "gio mime" output — registered apps appear after "Registered applications:"
     bool inRegistered = false;
@@ -2323,42 +2331,40 @@ QVariantList FileSystemModel::availableApps(const QString &mimeType) const
     return apps;
 }
 
-QString FileSystemModel::defaultApp(const QString &mimeType) const
+static QString defaultDesktopId(const QString &mimeType)
 {
-    const QString firstLine = runHostTool(QStringLiteral("env"),
-        {QStringLiteral("LC_ALL=C"), QStringLiteral("gio"), QStringLiteral("mime"), mimeType},
-        2000).section(QLatin1Char('\n'), 0, 0);
+    const QString firstLine = mimeInfo(mimeType).section(QLatin1Char('\n'), 0, 0);
     if (!firstLine.startsWith(QLatin1String("Default application")))
         return {};
     return firstLine.section(QLatin1Char(':'), -1).trimmed();
 }
 
-QString FileSystemModel::setDefaultApp(const QString &mimeType, const QString &desktopFile)
+QString FileSystemModel::defaultApp(const QString &mimeType) const
 {
-    if (mimeType.isEmpty() || desktopFile.isEmpty())
-        return tr("Choose an application and file type");
+    return defaultDesktopId(mimeType);
+}
 
-    // GIO records the association as well as the preference, so an app chosen
-    // through the full chooser can become the default for an unlisted type.
-    auto *process = new QProcess;
-    startHostToolProcess(process, QStringLiteral("gio"),
-                         {QStringLiteral("mime"), mimeType, desktopFile});
-    if (!process->waitForFinished(3000)) {
-        const QString err = process->errorString();
-        process->kill();
-        process->waitForFinished(500);
-        delete process;
-        return tr("Could not set the default application: %1").arg(err);
-    }
-    const auto exitStatus = process->exitStatus();
-    const int exitCode = process->exitCode();
-    const QString error = QString::fromUtf8(process->readAllStandardError()).trimmed();
-    delete process;
-    if (exitStatus != QProcess::NormalExit || exitCode != 0)
-        return error.isEmpty() ? tr("Could not set the default application") : error;
-    if (defaultApp(mimeType) != desktopFile)
-        return tr("The desktop still reports a different default application for %1").arg(mimeType);
-    return {};
+void FileSystemModel::setDefaultApp(const QString &mimeType, const QString &desktopFile)
+{
+    // The worker owns its subprocesses and never dereferences the model:
+    // a window can be closed while the host is applying the change.
+    auto *watcher = new QFutureWatcher<QString>(this);
+    connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher, mimeType, desktopFile] {
+        watcher->deleteLater();
+        emit defaultAppFinished(mimeType, desktopFile, watcher->result());
+    });
+    watcher->setFuture(QtConcurrent::run([mimeType, desktopFile]() -> QString {
+        if (mimeType.isEmpty() || desktopFile.isEmpty())
+            return tr("Choose an application and file type");
+        auto result = runMimeTool({"gio", "mime", mimeType, desktopFile}, 3000);
+        if (result.missing)
+            result = runMimeTool({"xdg-mime", "default", desktopFile, mimeType}, 3000);
+        if (!result.error.isEmpty())
+            return tr("Could not set the default application: %1").arg(result.error);
+        if (defaultDesktopId(mimeType) != desktopFile)
+            return tr("The desktop still reports a different default application for %1").arg(mimeType);
+        return {};
+    }));
 }
 
 QVariantList FileSystemModel::allInstalledApps() const

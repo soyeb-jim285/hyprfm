@@ -3001,11 +3001,22 @@ private slots:
         mime.setUrls(urls);
         QDragEnterEvent enter(pos, actions, &mime, Qt::LeftButton, modifiers);
         QCoreApplication::sendEvent(app.window, &enter);
-        QDragMoveEvent move(QPointF(pos), actions, &mime, Qt::LeftButton, modifiers);
+        QDragMoveEvent move(pos, actions, &mime, Qt::LeftButton, modifiers);
         QCoreApplication::sendEvent(app.window, &move);
         QDropEvent drop(QPointF(pos), actions, &mime, Qt::LeftButton, modifiers);
         QCoreApplication::sendEvent(app.window, &drop);
         return drop.isAccepted() ? drop.dropAction() : Qt::IgnoreAction;
+    }
+
+    void testDropThroughSymlinkDefaultsToCopy()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString link = root.filePath("link");
+        QVERIFY(QFile::link(root.path(), link));
+        DragHelper helper(nullptr);
+        QCOMPARE(helper.defaultFileDropAction({root.filePath("a")}, link), int(Qt::CopyAction));
+        QCOMPARE(helper.defaultFileDropAction({link + "/a"}, root.path()), int(Qt::CopyAction));
     }
 
     void testSplitDropChoosesCopyOrMove_data()

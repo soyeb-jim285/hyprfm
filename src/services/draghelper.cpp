@@ -1,5 +1,5 @@
 #include "draghelper.h"
-#include "services/networkmounts.h"
+#include "services/filesystemtasks.h"
 #include "providers/iconprovider.h"
 
 #include <QCoreApplication>
@@ -8,22 +8,33 @@
 #include <QMimeData>
 #include <QPainter>
 #include <QPixmap>
-#include <QStorageInfo>
 #include <QTimer>
 #include <QUrl>
-#include <algorithm>
+#include <fcntl.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#if __has_include(<linux/openat2.h>)
+#include <linux/openat2.h>
+#endif
 
-namespace {
-
-QByteArray mountKeyForPath(const QString &path, const NetworkMounts &network)
+// A lexical mount lookup is only trustworthy when no parent is a symlink.
+// Ask the kernel to use cached entries only. Cold paths, links and kernels
+// without this facility conservatively default to copy.
+static bool cachedDirectoryWithoutLinks(const QString &path)
 {
-    // Drag events run on the UI thread. Never probe a known remote mount here.
-    if (!path.startsWith('/') || network.contains(path))
-        return {};
-    const QStorageInfo info(path);
-    return info.isValid() ? info.device() + QByteArrayLiteral("|") + info.rootPath().toUtf8() : QByteArray{};
-}
-
+#if defined(SYS_openat2) && defined(RESOLVE_CACHED)
+    open_how how{};
+    how.flags = O_PATH | O_DIRECTORY | O_CLOEXEC;
+    how.resolve = RESOLVE_CACHED | RESOLVE_NO_SYMLINKS;
+    const int fd = syscall(SYS_openat2, AT_FDCWD, QFile::encodeName(path).constData(), &how, sizeof(how));
+    if (fd < 0)
+        return false;
+    close(fd);
+    return true;
+#else
+    Q_UNUSED(path);
+    return false;
+#endif
 }
 
 DragHelper::DragHelper(IconProvider *iconProvider, QObject *parent)
@@ -58,14 +69,20 @@ bool DragHelper::eventFilter(QObject *watched, QEvent *event)
 
 int DragHelper::defaultFileDropAction(const QStringList &paths, const QString &destination) const
 {
-    const NetworkMounts network;
-    const QByteArray targetMount = mountKeyForPath(destination, network);
-    if (!targetMount.isEmpty() && !paths.isEmpty()
-            && std::all_of(paths.cbegin(), paths.cend(), [&](const QString &path) {
-                return mountKeyForPath(path, network) == targetMount;
-            }))
-        return Qt::MoveAction;
-    return Qt::CopyAction;
+    // One procfs snapshot per decision. Never stat a drag target on the GUI thread.
+    if (!MountTable().canMoveByDefault(paths, destination) || !cachedDirectoryWithoutLinks(destination))
+        return Qt::CopyAction;
+    QSet<QString> checked;
+    for (const auto &path : paths) {
+        // A link being dragged is itself the item; only check its parent.
+        const QString parent = path.left(qMax<qsizetype>(1, path.lastIndexOf('/')));
+        if (!checked.contains(parent)) {
+            if (!cachedDirectoryWithoutLinks(parent))
+                return Qt::CopyAction;
+            checked.insert(parent);
+        }
+    }
+    return Qt::MoveAction;
 }
 
 int DragHelper::fileDropAction(int defaultAction, int supportedActions) const

@@ -623,6 +623,11 @@ void DeviceModel::applyUDisksReply(const QDBusMessage &reply)
 
     static const QString kEfiGuid = QStringLiteral("c12a7328-f81f-11d2-ba4b-00a098cb80e7");
 
+    const MountTable mountTable;
+    // A removable drive can reuse another drive's mount point.
+    m_mountUsage.removeIf([&](auto it) {
+        return !mountTable.isMountPoint(it.key()) || mountTable.forPath(it.key()) != it.value().mountId;
+    });
     QStringList mountsToProbe;
     for (auto it = blocks.constBegin(); it != blocks.constEnd(); ++it) {
         const BlockInfo &b = it.value();
@@ -889,12 +894,11 @@ void DeviceModel::applyUDisksReply(const QDBusMessage &reply)
     endResetModel();
 
     for (const QString &mountPoint : std::as_const(mountsToProbe))
-        probeMountUsage(mountPoint);
+        probeMountUsage(mountPoint, mountTable.forPath(mountPoint));
 }
 
-void DeviceModel::probeMountUsage(const QString &mountPoint)
+void DeviceModel::probeMountUsage(const QString &mountPoint, const QByteArray &mount)
 {
-    const auto mount = MountTable().forPath(mountPoint);
     const auto key = qMakePair(mountPoint, mount);
     if (m_mountProbesPending.contains(key))
         return;
@@ -922,21 +926,23 @@ void DeviceModel::probeMountUsage(const QString &mountPoint)
             }
         }
         return storage.isValid() && storage.isReady()
-            ? MountUsage{storage.bytesTotal(), storage.bytesAvailable()} : MountUsage{};
+            ? MountUsage{storage.bytesTotal(), storage.bytesAvailable(), {}} : MountUsage{};
     };
     watchFilesystemTask(this, mount, probe, [this, key](MountUsage usage) {
         m_mountProbesPending.remove(key);
-        if (MountTable().forPath(key.first) == key.second)
-            applyMountUsage(key.first, usage.total, usage.free);
+        // A failed probe must not overwrite the last known capacity or the
+        // block size supplied by UDisks. Negative free space means unknown.
+        if (usage.total > 0 && usage.free >= 0 && MountTable().forPath(key.first) == key.second)
+            applyMountUsage(key.first, key.second, usage.total, usage.free);
     });
 }
 
-void DeviceModel::applyMountUsage(const QString &mountPoint, qint64 total, qint64 free)
+void DeviceModel::applyMountUsage(const QString &mountPoint, const QByteArray &mount, qint64 total, qint64 free)
 {
     const MountUsage previous = m_mountUsage.value(mountPoint);
-    if (previous.total == total && previous.free == free)
+    if (previous.mountId == mount && previous.total == total && previous.free == free)
         return;
-    m_mountUsage.insert(mountPoint, {total, free});
+    m_mountUsage.insert(mountPoint, {total, free, mount});
     for (int i = 0; i < m_devices.size(); ++i) {
         DeviceEntry &dev = m_devices[i];
         if (!dev.mounted || dev.mountPoint != mountPoint)

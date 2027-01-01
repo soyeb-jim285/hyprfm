@@ -86,10 +86,10 @@ private:
     void setupMtpWatcher();
     static bool isVirtual(const QString &fsType);
     void unmountFuse(const QString &mountPoint, const QString &label);
-    void probeMountUsage(const QString &mountPoint);
-    void applyMountUsage(const QString &mountPoint, qint64 total, qint64 free);
+    void probeMountUsage(const QString &mountPoint, const QByteArray &mount);
+    void applyMountUsage(const QString &mountPoint, const QByteArray &mount, qint64 total, qint64 free);
 
-    struct MountUsage { qint64 total = 0; qint64 free = 0; };
+    struct MountUsage { qint64 total = 0; qint64 free = -1; QByteArray mountId; };
     QHash<QString, MountUsage> m_mountUsage;
     QSet<QPair<QString, QByteArray>> m_mountProbesPending;
 

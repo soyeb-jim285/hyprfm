@@ -2215,11 +2215,45 @@ ApplicationWindow {
     readonly property var newFileDialog: newFileDialogLoader.item
 
     // ── App Chooser dialog ──────────────────────────────────────────────────
-    function setDefaultApplication(mimeType, desktopFile) {
-        const error = fsModel.setDefaultApp(mimeType, desktopFile)
-        if (!error)
+    property var pendingDefaultApp: null
+    function setDefaultApplication(mimeType, app, chooser) {
+        if (pendingDefaultApp) {
+            toast.show(qsTr("A default application change is still in progress"), "info")
+            return
+        }
+        pendingDefaultApp = Object.assign({}, app)
+        if (chooser) {
+            chooser.errorText = ""
+            chooser.waitingForDefault = true
+        }
+        fsModel.setDefaultApp(mimeType, app.desktopFile)
+    }
+
+    Connections {
+        target: fsModel
+        function onDefaultAppFinished(mimeType, desktopFile, error) {
+            const app = root.pendingDefaultApp
+            root.pendingDefaultApp = null
+            const chooser = root.appChooserDialog
+            if (chooser && chooser.waitingForDefault) {
+                chooser.waitingForDefault = false
+                chooser.errorText = error
+                if (!error) chooser.close()
+            } else if (error) {
+                toast.show(error, "error")
+            }
+            if (error) return
+            const dialog = root.propertiesDialog
+            if (root.isShown(dialog) && dialog.props.mimeType === mimeType) {
+                // Update the existing list without another synchronous host query.
+                const apps = dialog.apps.map(item => Object.assign({}, item,
+                    {isDefault: item.desktopFile === desktopFile}))
+                if (app && app.name && !apps.some(item => item.isDefault))
+                    apps.unshift(Object.assign({}, app, {isDefault: true}))
+                dialog.apps = apps
+            }
             toast.show(qsTr("Default application saved"), "success")
-        return error
+        }
     }
 
     Loader {
@@ -2240,6 +2274,7 @@ ApplicationWindow {
                 property string mimeType: ""
                 // Opened because the type has no default yet: the pick becomes it.
                 property bool makeDefault: false
+                property bool waitingForDefault: false
                 property var launchPaths: []
                 property var allApps: []
                 property string searchText: ""
@@ -2264,8 +2299,7 @@ ApplicationWindow {
                     appChooserDialog.allApps = []
                     appChooserDialog.launchPaths = []
                     appChooserDialog.makeDefault = false
-                    if (root.isShown(root.propertiesDialog) && root.propertiesDialog.props.mimeType)
-                        root.propertiesDialog.apps = root.propertiesDialog.fileModelRef.availableApps(root.propertiesDialog.props.mimeType)
+                    appChooserDialog.waitingForDefault = false
                 }
 
                 initialFocusItem: appSearchField.inputItem
@@ -2341,8 +2375,7 @@ ApplicationWindow {
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: {
                                             if (appChooserDialog.makeDefault && appChooserDialog.mimeType !== "") {
-                                                const error = root.setDefaultApplication(appChooserDialog.mimeType, modelData.desktopFile)
-                                                if (error) toast.show(error, "error")
+                                                root.setDefaultApplication(appChooserDialog.mimeType, modelData)
                                             }
                                             fileOps.openFilesWith(appChooserDialog.launchPaths.length
                                                 ? appChooserDialog.launchPaths : [appChooserDialog.filePath], modelData.desktopFile)
@@ -2353,15 +2386,14 @@ ApplicationWindow {
 
                                 Q.Button {
                                     objectName: "makeDefaultApplication_" + index
+                                    enabled: !root.pendingDefaultApp
                                     Layout.alignment: Qt.AlignVCenter
                                     visible: appChooserDialog.mimeType !== ""
                                     text: qsTr("Make Default")
                                     variant: "ghost"
                                     size: "small"
                                     onClicked: {
-                                        appChooserDialog.errorText = root.setDefaultApplication(appChooserDialog.mimeType, modelData.desktopFile)
-                                        if (!appChooserDialog.errorText)
-                                            appChooserDialog.close()
+                                        root.setDefaultApplication(appChooserDialog.mimeType, modelData, appChooserDialog)
                                     }
                                 }
                             }
@@ -2850,9 +2882,7 @@ ApplicationWindow {
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: {
                                                 if (!modelData.isDefault) {
-                                                    const error = root.setDefaultApplication(propertiesDialog.props.mimeType, modelData.desktopFile)
-                                                    if (error) toast.show(error, "error")
-                                                    else propertiesDialog.apps = propertiesDialog.fileModelRef.availableApps(propertiesDialog.props.mimeType)
+                                                    root.setDefaultApplication(propertiesDialog.props.mimeType, modelData)
                                                 }
                                             }
                                         }
@@ -3327,8 +3357,7 @@ ApplicationWindow {
                 onOpenInNewTabRequested: (path) => root.openPathInNewTab(path)
                 onOpenWithRequested: (path, desktopFile) => fileOps.openFilesWith(root.launchSelection(path), desktopFile)
                 onSetDefaultAppRequested: (mimeType, desktopFile) => {
-                    const error = root.setDefaultApplication(mimeType, desktopFile)
-                    if (error) toast.show(error, "error")
+                    root.setDefaultApplication(mimeType, {desktopFile: desktopFile})
                 }
                 onChooseAppRequested: (path, mimeType) => {
                     appChooserDialogLoader.active = true

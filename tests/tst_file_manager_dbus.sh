@@ -22,15 +22,17 @@ command -v gdbus >/dev/null || { echo "SKIP: no gdbus"; exit 77; }
 # and can outlive the test, which would keep a pipe held by the test runner
 # open.
 if [ -z "${FM1_PRIVATE_BUS:-}" ]; then
-    conf=$(mktemp /tmp/hyprfm-fm1-bus.XXXXXX)
-    log=$(mktemp /tmp/hyprfm-fm1-log.XXXXXX)
-    trap 'rm -f "$conf" "$log"' EXIT INT TERM
-    cat > "$conf" <<'XML'
+    work=$(mktemp -d "${TMPDIR:-/tmp}/fm1.XXXXXXXX") || exit 1
+    trap 'rm -rf "$work"' EXIT INT TERM
+    conf="$work/bus.conf"
+    log="$work/log"
+    # An abstract Linux socket avoids both XML escaping and path length limits.
+    cat > "$conf" <<XML
 <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
 <busconfig>
   <type>session</type>
-  <listen>unix:tmpdir=/tmp</listen>
+  <listen>unix:abstract=hyprfm-${work##*/}</listen>
   <auth>EXTERNAL</auth>
   <policy context="default">
     <allow send_destination="*" eavesdrop="true"/>
@@ -42,13 +44,16 @@ XML
     FM1_PRIVATE_BUS=1 dbus-run-session --config-file="$conf" -- "$0" "$@" >"$log" 2>&1 </dev/null
     status=$?
     cat "$log"
-    rm -f "$conf" "$log"
     exit "$status"
 fi
 
 # Unix socket paths are limited to 107 bytes and HyprFM's instance socket goes
 # in the runtime directory, so keep the sandbox short even when TMPDIR is not.
-SANDBOX=$(mktemp -d /tmp/hyprfm-fm1.XXXXXX)
+base=${TMPDIR:-/tmp}
+if (( ${#base} > 75 )); then
+    base=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+fi
+SANDBOX=$(mktemp -d "$base/fm1.XXXXXX") || exit 1
 PIDS=()
 cleanup() {
     for pid in "${PIDS[@]:-}"; do kill "$pid" 2>/dev/null; done
@@ -114,6 +119,17 @@ name_owner_pid() {
 name_owned_by_primary() { [ "$(name_owner_pid)" = "$primary" ]; }
 in_session() { grep -qF "\"$1\"" "$SESSION" 2>/dev/null; }
 alive() { kill -0 "$1" 2>/dev/null && echo yes || echo no; }
+file_uri() {
+    local LC_ALL=C path=$1 i ch
+    printf 'file://'
+    for ((i=0; i<${#path}; ++i)); do
+        ch=${path:i:1}
+        case "$ch" in
+            [a-zA-Z0-9._~/-]) printf '%s' "$ch" ;;
+            *) printf '%%%02X' "'$ch" ;;
+        esac
+    done
+}
 call() {   # method, URI ...
     local method=$1; shift
     local uris="" uri
@@ -135,14 +151,14 @@ check "the primary instance owns org.freedesktop.FileManager1" \
 [ "$failures" -eq 0 ] || { echo "$failures check(s) failed"; exit 1; }
 
 # --- ShowItems: the folder opens as a tab -----------------------------------
-call ShowItems "file://${SHOWN// /%20}/the%20file.txt"
+call ShowItems "$(file_uri "$SHOWN/the file.txt")"
 check "ShowItems returns without an error" "$?" "0"
 check "ShowItems opened the item's folder as a tab" \
       "$(wait_for 10 in_session "$SHOWN" && echo yes || echo no)" "yes"
 check "HyprFM survived the request" "$(alive "$primary")" "yes"
 
 # --- ShowFolders -------------------------------------------------------------
-call ShowFolders "file://$OTHER"
+call ShowFolders "$(file_uri "$OTHER")"
 check "ShowFolders opened the folder as a tab" \
       "$(wait_for 10 in_session "$OTHER" && echo yes || echo no)" "yes"
 
@@ -150,7 +166,7 @@ check "ShowFolders opened the folder as a tab" \
 # The dialog is not visible from here. What can be seen is that the request is
 # answered, that it does not open the item's folder as a tab (the dialog goes
 # over what the window shows), and that HyprFM carries on.
-call ShowItemProperties "file://$PROPS/properties.txt"
+call ShowItemProperties "$(file_uri "$PROPS/properties.txt")"
 check "ShowItemProperties returns without an error" "$?" "0"
 sleep 1.5
 check "ShowItemProperties opened no tab" "$(in_session "$PROPS" && echo yes || echo no)" "no"

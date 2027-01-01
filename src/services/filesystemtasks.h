@@ -1,11 +1,13 @@
 #pragma once
 
+#include "services/networkmounts.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFutureWatcher>
 #include <QHash>
 #include <QPromise>
+#include <QSet>
 #include <QThreadPool>
 #include <mutex>
 #include <type_traits>
@@ -16,15 +18,22 @@
 class MountTable
 {
 public:
-    MountTable()
+    static QByteArray readTable()
     {
         QFile file(QStringLiteral("/proc/self/mountinfo"));
-        if (!file.open(QIODevice::ReadOnly))
-            return;
-        for (const QByteArray &line : file.readAll().split('\n')) {
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
+    }
+
+    explicit MountTable(const QByteArray &table = readTable())
+    {
+        for (const QByteArray &line : table.split('\n')) {
             const auto fields = line.split(' ');
-            if (fields.size() < 6)
+            const auto sep = fields.indexOf("-");
+            if (sep < 6 || sep + 1 >= fields.size())
                 continue;
+            const auto &type = fields.at(sep + 1);
+            if (NetworkMounts::isRemoteType(type) || type == "fuse" || type.startsWith("fuse."))
+                m_copyOnly.insert(fields.at(0));
             QByteArray path = fields.at(4);
             path.replace("\\040", " ").replace("\\011", "\t").replace("\\012", "\n").replace("\\134", "\\");
             m_ids.insert(QFile::decodeName(path), fields.at(0));
@@ -50,8 +59,21 @@ public:
 
     QByteArray forPath(const QString &path) const { return m_ids.value(mountPointForPath(path)); }
 
+    bool canMoveByDefault(const QStringList &paths, const QString &destination) const
+    {
+        const auto id = forPath(destination);
+        if (id.isEmpty() || m_copyOnly.contains(id) || isCloudMountPath(destination))
+            return false;
+        for (const auto &path : paths) {
+            if (isCloudMountPath(path) || forPath(path) != id)
+                return false;
+        }
+        return !paths.isEmpty();
+    }
+
 private:
     QHash<QString, QByteArray> m_ids;
+    QSet<QByteArray> m_copyOnly;
 };
 
 inline QThreadPool *filesystemTaskPool(const QByteArray &mount)
