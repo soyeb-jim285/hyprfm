@@ -252,7 +252,9 @@ private slots:
         }, Qt::DirectConnection);
 
         thread.start();
-        QVERIFY(finishSpy.wait(10000));
+        // Cancellation can finish before wait() starts listening for the
+        // next signal. Count the completion even if it already arrived.
+        QTRY_COMPARE_WITH_TIMEOUT(finishSpy.count(), 1, 10000);
         QCOMPARE(finishSpy.constFirst().at(0).toBool(), false);
         // finished() and the queued thread.quit() race inside spy.wait(): quit
         // explicitly or wait() can block on a loop that never got the call.
