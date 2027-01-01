@@ -45,9 +45,11 @@ with tempfile.TemporaryDirectory(prefix='hyprfm-chooser-') as temporary:
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         client = wait_for(process.pid, lambda c: c['floating'] and c['size'] == [980, 640])
+        # Hyprland reports the target geometry while the window is still
+        # opening. A resize during that animation can be overwritten.
+        time.sleep(.2)
         screenshot = os.environ.get('HYPRFM_PICKER_SCREENSHOT')
         if screenshot and shutil.which('grim'):
-            time.sleep(.2)
             x, y = client['at']
             w, h = client['size']
             subprocess.run(['grim', '-g', f'{x},{y} {w}x{h}', screenshot], check=True)
