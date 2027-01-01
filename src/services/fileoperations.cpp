@@ -2210,18 +2210,11 @@ void FileOperations::startTerminal(const QString &dirPath, const QStringList &co
         args << QStringLiteral("--working-directory") << dirPath;
     args << command;
 
-    auto *proc = new QProcess(this);
-    proc->setWorkingDirectory(dirPath);
-    connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished),
-            proc, &QProcess::deleteLater);
-    connect(proc, &QProcess::errorOccurred, this, [this, proc, program](QProcess::ProcessError e) {
-        if (e != QProcess::FailedToStart)
-            return;
+    // External terminal windows must survive closing HyprFM.
+    if (!QProcess::startDetached(program, args, dirPath)) {
         emit operationFinished(false,
             QStringLiteral("Could not run '%1' — set $TERMINAL to your terminal emulator").arg(program));
-        proc->deleteLater();
-    });
-    proc->start(program, args);
+    }
 }
 
 // [[context_menu.actions]] from config.toml. The command uses desktop-entry

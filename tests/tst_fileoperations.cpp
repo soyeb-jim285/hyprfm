@@ -266,6 +266,35 @@ private slots:
         qunsetenv("TERMINAL");
     }
 
+    void testExternalTerminalOutlivesFileOperations()
+    {
+        QTemporaryDir dir;
+        QFile term(dir.filePath("term"));
+        QVERIFY(term.open(QIODevice::WriteOnly));
+        term.write("#!/bin/sh\n"
+                   ": > ready\n"
+                   "for i in 1 2 3 4 5; do\n"
+                   "  if test -f released; then : > survived; exit 0; fi\n"
+                   "  sleep 1\n"
+                   "done\n");
+        term.close();
+        QVERIFY(term.setPermissions(QFile::ReadOwner | QFile::ExeOwner));
+        {
+            FileOperations ops;
+            const QByteArray previous = qgetenv("TERMINAL");
+            qputenv("TERMINAL", term.fileName().toUtf8());
+            ops.openInTerminal(dir.path());
+            if (previous.isNull())
+                qunsetenv("TERMINAL");
+            else
+                qputenv("TERMINAL", previous);
+            QTRY_VERIFY(QFile::exists(dir.filePath("ready")));
+        }
+        QFile released(dir.filePath("released"));
+        QVERIFY(released.open(QIODevice::WriteOnly));
+        QTRY_VERIFY(QFile::exists(dir.filePath("survived")));
+    }
+
     // Without $TERMINAL, the first common terminal installed is used, so
     // Ubuntu's gnome-terminal works out of the box (kitty used to be assumed).
     // The pick is cached per process, so this is the only test leaving
