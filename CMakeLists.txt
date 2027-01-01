@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(hyprfm VERSION 0.7.2 LANGUAGES CXX)
+project(hyprfm VERSION 0.7.1 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 
