@@ -1,6 +1,7 @@
 #include "services/previewservice.h"
 #include "services/archivepassword.h"
 
+#include "services/markdownpreview.h"
 #include "services/metadataextractor.h"
 
 #include <QDir>
@@ -15,7 +16,6 @@
 #include <QRegularExpression>
 #include <QRawFont>
 #include <QStandardPaths>
-#include <QTextDocument>
 #include <QThreadPool>
 #include <QUrl>
 
@@ -179,7 +179,7 @@ void applyAnsiCode(AnsiState &state, const QList<int> &codes)
 
 } // namespace
 
-QString PreviewService::ansiToHtml(const QByteArray &ansiText)
+QString PreviewService::ansiToHtml(const QByteArray &ansiText, bool literalSource)
 {
     QString html = QStringLiteral("<pre style=\"margin:0;font-family:monospace;white-space:pre;\">");
     AnsiState state;
@@ -231,9 +231,15 @@ QString PreviewService::ansiToHtml(const QByteArray &ansiText)
             ++index;
             continue;
         }
-        QString chunk = QString::fromUtf8(ansiText.mid(index, nextEscape - index));
-        chunk.replace(QStringLiteral("\t"), QStringLiteral("    "));
-        html += chunk.toHtmlEscaped();
+        QString chunk = QString::fromUtf8(ansiText.mid(index, nextEscape - index)).toHtmlEscaped();
+        if (literalSource) {
+            // Qt's HTML parser trims the first and last newline inside <pre>.
+            // Explicit breaks preserve them and allow tabs to stay selectable.
+            chunk.replace(u'\n', QStringLiteral("<br>"));
+        } else {
+            chunk.replace(u'\t', QStringLiteral("    "));
+        }
+        html += chunk;
         index = nextEscape;
     }
 
@@ -266,11 +272,8 @@ QByteArray readBoundedOutput(QProcess &proc, qint64 readLimit)
 
 // bat highlights `data` (already capped by the caller) rather than the file
 // itself: one 300 MB line would otherwise come back as 300 MB of HTML.
-QByteArray batPreview(const QString &path, const QByteArray &data, int maxLines, QString *error)
+QByteArray batPreview(const QString &path, const QByteArray &data, int maxLines, bool literalSource)
 {
-    if (error)
-        error->clear();
-
     const QString executable = batExecutable();
     if (executable.isEmpty())
         return {};
@@ -283,6 +286,11 @@ QByteArray batPreview(const QString &path, const QByteArray &data, int maxLines,
     };
     if (maxLines > 0)
         args.append(QStringLiteral("--line-range=:%1").arg(maxLines));
+    if (literalSource) {
+        args.append(QStringLiteral("--tabs=0"));
+        if (QFileInfo(path).suffix().compare(QLatin1String("xht"), Qt::CaseInsensitive) == 0)
+            args.append(QStringLiteral("--language=HTML"));
+    }
     args.append(QStringLiteral("--file-name"));
     args.append(QUrl(path).fileName().isEmpty() ? path : QUrl(path).fileName());
 
@@ -290,16 +298,8 @@ QByteArray batPreview(const QString &path, const QByteArray &data, int maxLines,
     proc.start(executable, args);
     proc.write(data);
     proc.closeWriteChannel();
-    if (!proc.waitForFinished(10000)) {
-        if (error)
-            *error = QStringLiteral("bat preview timed out");
+    if (!proc.waitForFinished(10000) || proc.exitCode() != 0)
         return {};
-    }
-    if (proc.exitCode() != 0) {
-        if (error)
-            *error = QString::fromUtf8(proc.readAllStandardError()).trimmed();
-        return {};
-    }
 
     return proc.readAllStandardOutput();
 }
@@ -311,6 +311,13 @@ bool isMarkdownPath(const QString &path)
     const QString ext = QFileInfo(path).suffix().toLower();
     return ext == QLatin1String("md") || ext == QLatin1String("markdown")
         || ext == QLatin1String("mdown") || ext == QLatin1String("mkd");
+}
+
+bool isHtmlPath(const QString &path)
+{
+    const QString ext = QFileInfo(path).suffix().toLower();
+    return ext == QLatin1String("html") || ext == QLatin1String("htm")
+        || ext == QLatin1String("xhtml") || ext == QLatin1String("xht") || ext == QLatin1String("shtml");
 }
 
 // CSV/TSV get a table instead of bat: bat colours every field, and laying the
@@ -504,87 +511,6 @@ bool isJsonPath(const QString &path)
     return QFileInfo(path).suffix().compare(QLatin1String("json"), Qt::CaseInsensitive) == 0;
 }
 
-// Qt's own Markdown reader (md4c is built into QtGui), for systems without
-// md2html: Debian and Ubuntu package md4c's libraries but not its CLI. Only
-// the body is kept: the <body> tag pins the document's font and size, which
-// the preview sets itself.
-QString qtMarkdownToHtml(const QByteArray &markdown)
-{
-    QTextDocument doc;
-    doc.setMarkdown(QString::fromUtf8(markdown), QTextDocument::MarkdownDialectGitHub);
-    const QString html = doc.toHtml();
-    const qsizetype bodyTag = html.indexOf(QLatin1String("<body"));
-    const qsizetype start = bodyTag < 0 ? -1 : html.indexOf(QLatin1Char('>'), bodyTag);
-    const qsizetype end = html.lastIndexOf(QLatin1String("</body>"));
-    if (start < 0 || end < start)
-        return html;
-    return html.mid(start + 1, end - start - 1);
-}
-
-// Render Markdown to HTML via `md2html` (md4c), or Qt's reader without it.
-// md2html reads the data on stdin so the path never has to be quoted, and
-// never touches a shell. Returns empty and sets `error` when md2html times
-// out or fails.
-QByteArray markdownToHtml(const QByteArray &markdown, QString *error)
-{
-    if (error)
-        error->clear();
-
-    // Looked up once, the way batExecutable() does: this runs for every
-    // Markdown file the selection lands on.
-    static const QString executable =
-        QStandardPaths::findExecutable(QStringLiteral("md2html"));
-    QString html;
-    if (executable.isEmpty()) {
-        html = qtMarkdownToHtml(markdown);
-    } else {
-        QProcess proc;
-        // GFM (--github) enables GitHub-flavoured tables plus strikethrough,
-        // autolinks and task lists. Qt's rich-text engine renders all of them
-        // (minus the checkbox glyphs on task list items).
-        proc.start(executable, {QStringLiteral("--github")});
-        if (!proc.waitForStarted(2000)) {
-            if (error)
-                *error = proc.errorString();
-            return {};
-        }
-        proc.write(markdown);
-        proc.closeWriteChannel();
-        if (!proc.waitForFinished(5000)) {
-            proc.kill();
-            if (error)
-                *error = QStringLiteral("md2html preview timed out");
-            return {};
-        }
-        if (proc.exitCode() != 0) {
-            if (error)
-                *error = QString::fromUtf8(proc.readAllStandardError()).trimmed();
-            return {};
-        }
-
-        html = QString::fromUtf8(proc.readAllStandardOutput());
-    }
-    // Qt's rich-text engine only draws an HTML <table> as a bordered grid when
-    // the tag carries a border attribute; otherwise it flattens the cells into
-    // run-on text. md2html emits a bare <table>, so inject the attributes here
-    // to get real column layout and gridlines in the preview.
-    html.replace(QStringLiteral("<table>"),
-                 QStringLiteral("<table border=\"1\" cellpadding=\"4\" cellspacing=\"0\">"));
-
-    // Qt resolves <img> through QQuickPixmap, which fetches http(s) URLs. A
-    // Markdown file from a download, an archive or a shared folder could
-    // therefore tell whoever wrote it that the file had been opened, and hand
-    // over the reader's IP, from nothing more than selecting it in the file
-    // list. Remote images are dropped before the HTML ever reaches the view;
-    // local ones stay, since drawing them costs no request. Covers Markdown's
-    // own image syntax and the raw <img> tags md4c passes straight through.
-    static const QRegularExpression remoteImage(
-        QStringLiteral("<img\\b[^>]*\\bsrc\\s*=\\s*[\"']?\\s*(?:[a-z][a-z0-9+.-]*:)?//[^>]*>"),
-        QRegularExpression::CaseInsensitiveOption);
-    html.remove(remoteImage);
-    return html.toUtf8();
-}
-
 }
 
 PreviewService::PreviewService(QObject *parent)
@@ -630,7 +556,7 @@ void PreviewService::cancelPreview(const QString &requester)
 }
 
 void PreviewService::requestPreview(const QString &requester, const QString &path,
-                                    const QString &kind, const QString &password)
+                                    const QString &kind, const QString &password, bool lightTheme)
 {
     const quint64 generation = bumpGeneration(requester);
 
@@ -639,8 +565,8 @@ void PreviewService::requestPreview(const QString &requester, const QString &pat
         return;
     }
 
-    m_pool->start([this, requester, path, kind, password, generation]() {
-        const QVariantMap data = buildPreview(path, kind, password);
+    m_pool->start([this, requester, path, kind, password, generation, lightTheme]() {
+        const QVariantMap data = buildPreview(path, kind, password, lightTheme);
 
         // Cheap early-out so a superseded worker doesn't queue a no-op onto
         // the GUI thread. The authoritative check is the one inside the
@@ -657,13 +583,15 @@ void PreviewService::requestPreview(const QString &requester, const QString &pat
 }
 
 QVariantMap PreviewService::buildPreview(const QString &path, const QString &kind,
-                                         const QString &password) const
+                                         const QString &password, bool lightTheme) const
 {
     QVariantMap data;
 
-    if (kind == QLatin1String("text"))
-        data["text"] = loadTextPreview(path);
-    else if (kind == QLatin1String("pdf"))
+    if (kind == QLatin1String("text") || kind == QLatin1String("source")) {
+        const bool sourceOnly = kind == QLatin1String("source");
+        const int maxLines = !sourceOnly && isHtmlPath(path) ? 0 : 400;
+        data["text"] = loadTextPreview(path, 131072, maxLines, lightTheme, sourceOnly);
+    } else if (kind == QLatin1String("pdf"))
         data["pdf"] = loadPdfPreview(path);
     else if (kind == QLatin1String("archive"))
         data["archive"] = loadArchivePreview(path, 200, password);
@@ -689,7 +617,14 @@ void PreviewService::refreshSupport()
     emit supportChanged();
 }
 
-QVariantMap PreviewService::loadTextPreview(const QString &path, int maxBytes, int maxLines) const
+bool PreviewService::hasSourceView(const QString &name) const
+{
+    return isMarkdownPath(name) || isHtmlPath(name) || isDelimitedPath(name) || isJsonPath(name)
+        || QFileInfo(name).suffix().compare(QLatin1String("svg"), Qt::CaseInsensitive) == 0;
+}
+
+QVariantMap PreviewService::loadTextPreview(const QString &path, int maxBytes, int maxLines,
+                                            bool lightTheme, bool sourceOnly) const
 {
     QVariantMap result;
     bool truncated = false;
@@ -707,13 +642,13 @@ QVariantMap PreviewService::loadTextPreview(const QString &path, int maxBytes, i
     }
 
     const bool binary = looksBinary(data);
-    if (!binary && isJsonPath(path))
+    if (!binary && !sourceOnly && isJsonPath(path))
         data = prettyJson(data, maxLines);
     QString text;
     if (!binary)
         text = decodeText(data);
 
-    if (!binary && isDelimitedPath(path)) {
+    if (!binary && !sourceOnly && isDelimitedPath(path)) {
         const QVariantMap table = delimitedTable(text, path, truncated, 1000);
         result["content"] = QString();
         result["html"] = QString();
@@ -740,29 +675,26 @@ QVariantMap PreviewService::loadTextPreview(const QString &path, int maxBytes, i
     result["error"] = QString();
     result["lineCount"] = lines.size();
 
-    if (!binary && isMarkdownPath(path)) {
-        // Rendered Markdown document (md2html), not bat highlighting. Renders
-        // the text the cap already trimmed, so a long document costs the same
-        // as it does through bat.
-        QString mdError;
-        const QByteArray html = markdownToHtml(plainText.toUtf8(), &mdError);
-        if (!html.isEmpty()) {
-            result["html"] = QString::fromUtf8(html);
-            result["usesBat"] = true;   // QML routes this into its RichText branch
-            result["markdown"] = true;  // lets QML choose wrap/font for a document
-            return result;
-        }
-        // md2html missing/failed: fall through to bat so the user still sees
-        // the raw source, highlighted, rather than a blank pane.
+    if (binary)
+        return result;
+
+    const bool markdown = !sourceOnly && isMarkdownPath(path);
+    const bool htmlDocument = !sourceOnly && isHtmlPath(path);
+    if (markdown || htmlDocument) {
+        const QString html = markdown ? renderMarkdownPreview(plainText, lightTheme, path)
+                                      : renderHtmlPreview(plainText, lightTheme, path);
+        result["html"] = html;
+        result["usesBat"] = !html.isEmpty(); // RichText, including highlighted source below
+        result["markdown"] = markdown;
+        result["htmlDocument"] = htmlDocument;
+        return result;
     }
 
-    if (!binary) {
-        QString batError;
-        const QByteArray coloredOutput = batPreview(path, data, maxLines, &batError);
-        if (!coloredOutput.isEmpty()) {
-            result["html"] = ansiToHtml(coloredOutput);
-            result["usesBat"] = true;
-        }
+    const QByteArray coloredOutput = batPreview(path, sourceOnly ? plainText.toUtf8() : data,
+                                               maxLines, sourceOnly);
+    if (!coloredOutput.isEmpty()) {
+        result["html"] = ansiToHtml(coloredOutput, sourceOnly);
+        result["usesBat"] = true;
     }
 
     return result;
