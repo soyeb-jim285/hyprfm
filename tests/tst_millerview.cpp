@@ -143,6 +143,32 @@ private slots:
         QVERIFY(cursor * rowH >= top() && cursor * rowH < top() + column->height());
     }
 
+    // "Show in folder" must override the automatic first selection.
+    void testFocusPathReplacesTheAutoSelectedFirstItem()
+    {
+        MillerHarness h;
+        QStringList many;
+        for (int i = 0; i < 30; ++i)
+            many << QString("f%1.txt").arg(i, 2, 10, QLatin1Char('0'));
+        h.files.createFiles(many);
+        QVERIFY(h.loadMiller());
+        QQuickItem *column = h.item("millerCurrentColumn");
+        QVERIFY(column);
+
+        column->setProperty("autoSelectFirst", true);   // what a path change leaves behind
+        QVERIFY(QMetaObject::invokeMethod(column, "focusPath",
+                                          Q_ARG(QVariant, h.files.filePath("f20.txt")), Q_ARG(QVariant, true)));
+        const int row = column->property("cursorIndex").toInt();
+        QVERIFY(row > 0);
+
+        h.files.createFile("zz-new.txt");   // the folder changes under the view
+        const int before = h.model->rowCount();
+        QVERIFY(QMetaObject::invokeMethod(h.model, "refresh"));
+        QTRY_COMPARE_WITH_TIMEOUT(h.model->rowCount(), before + 1, 5000);
+        QTest::qWait(300);
+        QCOMPARE(column->property("cursorIndex").toInt(), row);
+    }
+
     void testLeftDividerDragChangesParentFraction()
     {
         MillerHarness h;

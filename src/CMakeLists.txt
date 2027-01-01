@@ -1,6 +1,7 @@
 set(HYPRFM_SOURCES
     main.cpp
     services/filepicker.cpp
+    services/filemanagerservice.cpp
     services/configmanager.cpp
     services/desktopcolorscheme.cpp
     services/themeloader.cpp
