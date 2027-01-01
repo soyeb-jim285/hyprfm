@@ -50,6 +50,7 @@
 #include "models/searchproxymodel.h"
 #include "services/searchservice.h"
 #include "services/undomanager.h"
+#include "services/markdownpreview.h"
 #include "services/previewservice.h"
 #include "services/metadataextractor.h"
 #include "services/diskusageservice.h"
@@ -879,6 +880,7 @@ int main(int argc, char *argv[])
     const bool desktopDark = DesktopColorScheme::prefersDark();
 
     // Create backend instances
+    warmMarkdownMathFonts();
     ConfigManager *config = new ConfigManager(configPath, &app, themeDirs, desktopDark);
     mark("ConfigManager loaded");
     app.setFont(resolveUiFont(config->fontFamily()));
