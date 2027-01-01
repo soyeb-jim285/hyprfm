@@ -345,6 +345,10 @@ reusing a tab already showing that pair.
 Only the first window keeps the saved session (tabs + window geometry);
 additional windows start fresh and leave it untouched.
 
+To start at Home instead of reopening the last tabs, turn off "Reopen tabs from
+the last session" in Settings > Layout (`restore_tabs = false`); the window size
+and zoom still come back.
+
 Home (toolbar button, shortcut or sidebar entry) closes an open split and
 shows Home across the full window.
 
