@@ -846,6 +846,13 @@ QString matchingTrashFilesRoot(const QString &path)
     if (cleanPath == homeFiles || cleanPath.startsWith(homeFiles + QLatin1Char('/')))
         return homeFiles;
 
+    const QString data = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+    if (!data.isEmpty()) {
+        const QString dataFiles = QDir::cleanPath(data + QStringLiteral("/Trash/files"));
+        if (cleanPath == dataFiles || cleanPath.startsWith(dataFiles + QLatin1Char('/')))
+            return dataFiles;
+    }
+
     // The UI checks this during navigation. Only possible volume Trash
     // paths need filesystem validation, which may wait for a mount.
     const QString uid = currentUidString();
@@ -1370,8 +1377,11 @@ int FileOperations::restoreFromTrash(const QStringList &paths)
             // the sandbox's XDG_DATA_HOME pointed gvfs at an empty trash.
             for (int i = 0; i < total; ++i) {
                 const QString localPath = localTrashPathFor(paths[i]);
-                if (localPath.isEmpty())
+                if (localPath.isEmpty()) {
+                    lastError = QStringLiteral("Could not locate trashed item: %1")
+                                    .arg(locationFileName(paths[i]));
                     continue;
+                }
 
                 report(i, total, locationFileName(paths[i]));
 
