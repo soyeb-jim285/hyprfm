@@ -130,7 +130,12 @@ Rectangle {
 
         // Quick access section
         Column {
+            id: quickAccessColumn
             Layout.fillWidth: true
+            // Explicit, because ColumnLayout treats an implicit height of 0
+            // as "unset" and falls back to the current height: hiding the
+            // last visible entry would otherwise leave its 32 px behind.
+            Layout.preferredHeight: implicitHeight
 
             // Quick access entries
             Repeater {
@@ -246,6 +251,7 @@ Rectangle {
 
         // Separator between quick access and bookmarks
         Rectangle {
+            visible: quickAccessColumn.implicitHeight > 0
             Layout.fillWidth: true
             Layout.leftMargin: Theme.spacing
             Layout.rightMargin: Theme.spacing
