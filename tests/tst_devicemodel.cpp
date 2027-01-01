@@ -63,6 +63,7 @@ private slots:
         QCOMPARE(model.data(idx, DeviceModel::RemovableRole).toBool(), false);
         QCOMPARE(model.data(idx, DeviceModel::MountedRole).toBool(), true);
 
+        QTRY_VERIFY(model.data(idx, DeviceModel::FreeSpaceRole).toLongLong() >= 0);
         qint64 total = model.data(idx, DeviceModel::TotalSizeRole).toLongLong();
         QVERIFY2(total > 0, "Root device totalSize should be > 0");
 

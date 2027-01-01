@@ -829,7 +829,8 @@ Rectangle {
                     readonly property int tooltipMaxWidth:
                         Math.max(Math.round(root.width * 1.16), Math.round(Theme.spacing * 32))
                     readonly property string tooltipText: model.mounted
-                        ? Quill.Format.bytes(model.freeSpace)
+                        ? model.freeSpace < 0 ? "Space information unavailable"
+                          : Quill.Format.bytes(model.freeSpace)
                           + " free of "
                           + Quill.Format.bytes(model.totalSize)
                           + " (" + Math.round(model.usagePercent) + "% used)"
