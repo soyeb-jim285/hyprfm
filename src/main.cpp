@@ -975,6 +975,11 @@ int main(int argc, char *argv[])
     // (the ?theme= in every image://icon URL) sees the same answer.
     config->setIconThemeFallback(desktop.iconTheme.isEmpty() ? QStringLiteral("Adwaita")
                                                              : desktop.iconTheme);
+    QDBusConnection::sessionBus().connect(QStringLiteral("org.freedesktop.portal.Desktop"),
+                                          QStringLiteral("/org/freedesktop/portal/desktop"),
+                                          QStringLiteral("org.freedesktop.portal.Settings"),
+                                          QStringLiteral("SettingChanged"), config,
+                                          SLOT(onDesktopSettingChanged(QString,QString,QDBusVariant)));
 
     // Set icon theme so QIcon::fromTheme() works (e.g. for drag pixmaps)
     QIcon::setThemeName(config->iconTheme());

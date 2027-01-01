@@ -9,6 +9,7 @@
 #include <QFileSystemWatcher>
 #include <QMap>
 #include <QTimer>
+#include <QDBusVariant>
 
 class ConfigManager : public QObject
 {
@@ -95,6 +96,8 @@ public:
     // What an empty icon_theme resolves to: the desktop's own theme, which
     // only main.cpp can ask the portal for. Set once at startup.
     void setIconThemeFallback(const QString &theme);
+    // Desktop settings changed (portal SettingChanged): an unset icon theme follows the desktop live
+    Q_SLOT void onDesktopSettingChanged(const QString &ns, const QString &key, const QDBusVariant &value);
     QString fontFamily() const;
     QString defaultView() const;
     QString splitOrientation() const;
