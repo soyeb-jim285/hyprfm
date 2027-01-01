@@ -181,13 +181,37 @@ Item {
         return [isEmptySpace, targetPath, d.kind || "", d.index !== undefined ? d.index : ""].join("|")
     }
     property string _openKey: ""
+    // Keyboard navigation state. Only menus opened from the keyboard (Menu
+    // key / context_menu shortcut) take over the arrow keys; mouse-opened
+    // menus keep leaving focus (and arrows) to the view below.
+    property bool keyboardMode: false
+    property int highlightedIndex: -1
+    property int highlightedSubmenuIndex: -1
+    property bool _inSubmenu: false
     // When a right-press outside the open menu closed it. The press goes on
     // to the view, which asks for the menu on release; that popup() must not
     // reopen the same target.
     // ponytail: 1 s window covers a normal click; a longer hold reopens it.
     property double _rightPressCloseTime: 0
 
-    function popup(x, y) {
+    // Next non-separator index from `current` stepping by `delta`, wrapping.
+    function _navigateIndex(items, current, delta) {
+        if (!items || items.length === 0)
+            return -1
+        var i = current
+        for (var step = 0; step < items.length; step++) {
+            i += delta
+            if (i >= items.length)
+                i = 0
+            if (i < 0)
+                i = items.length - 1
+            if (!items[i].separator)
+                return i
+        }
+        return -1
+    }
+
+    function popup(x, y, fromKeyboard) {
         var key = _targetKey()
         var closedByPress = Date.now() - _rightPressCloseTime < 1000
         _rightPressCloseTime = 0
@@ -197,6 +221,10 @@ Item {
         }
         _openKey = key
         closeSubmenu(true)
+        keyboardMode = !!fromKeyboard
+        _inSubmenu = false
+        highlightedSubmenuIndex = -1
+        highlightedIndex = _navigateIndex(buildModel(), -1, 1)
         closeAnim.stop()
         // Drop an in-flight open animation: the manual opacity/scale reset
         // below would otherwise keep being overwritten until it finishes.
@@ -341,6 +369,8 @@ Item {
         activeSubmenuSource = sourceItem
         submenuItems = item.submenuItems
         submenuVisible = true
+        _inSubmenu = true
+        highlightedSubmenuIndex = _navigateIndex(item.submenuItems, -1, 1)
         _pendingSubmenuPopup = true
         _animateSubmenuOnShow = submenuContainer.opacity <= 0.001
         Qt.callLater(_showPendingSubmenu)
@@ -363,6 +393,8 @@ Item {
         _pendingSubmenuPopup = false
         activeSubmenuKey = ""
         activeSubmenuSource = null
+        _inSubmenu = false
+        highlightedSubmenuIndex = -1
 
         if (immediate) {
             submenuOpenAnim.stop()
@@ -391,8 +423,86 @@ Item {
         onActivated: root.close()
     }
 
+    // Arrow/Enter navigation for keyboard-opened menus. Window shortcuts
+    // (like Esc above) so the focused view's own arrow handling stands down
+    // while the menu is up, instead of moving the file selection behind it.
+    Shortcut {
+        sequence: "Up"
+        enabled: root.visible && root.keyboardMode
+        onActivated: root.moveHighlight(-1)
+    }
+    Shortcut {
+        sequence: "Down"
+        enabled: root.visible && root.keyboardMode
+        onActivated: root.moveHighlight(1)
+    }
+    Shortcut {
+        sequence: "Return"
+        enabled: root.visible && root.keyboardMode
+        onActivated: root.activateHighlighted()
+    }
+    Shortcut {
+        sequence: "Enter"
+        enabled: root.visible && root.keyboardMode
+        onActivated: root.activateHighlighted()
+    }
+    Shortcut {
+        sequence: "Right"
+        enabled: root.visible && root.keyboardMode
+        onActivated: root.handleRightKey()
+    }
+    Shortcut {
+        sequence: "Left"
+        enabled: root.visible && root.keyboardMode
+        onActivated: root.handleLeftKey()
+    }
+
+    function moveHighlight(delta) {
+        if (_inSubmenu)
+            highlightedSubmenuIndex = _navigateIndex(submenuItems, highlightedSubmenuIndex, delta)
+        else
+            highlightedIndex = _navigateIndex(menuModel, highlightedIndex, delta)
+    }
+
+    function activateHighlighted() {
+        if (_inSubmenu) {
+            var sub = submenuItems[highlightedSubmenuIndex]
+            if (sub && !sub.separator && sub.action)
+                executeAction(sub.action, sub.desktopFile || "", sub.mimeType || "")
+            return
+        }
+        var item = menuModel[highlightedIndex]
+        if (!item || item.separator)
+            return
+        if (item.isSubmenu) {
+            handleRightKey()
+            return
+        }
+        if (item.action)
+            executeAction(item.action, item.desktopFile || "", item.mimeType || "")
+    }
+
+    function handleRightKey() {
+        if (_inSubmenu)
+            return
+        var item = menuModel[highlightedIndex]
+        if (!item || !item.isSubmenu)
+            return
+        var loader = menuRepeater.itemAt(highlightedIndex)
+        var source = loader ? loader.item : null
+        if (source)
+            openSubmenu(item, source)
+    }
+
+    function handleLeftKey() {
+        if (_inSubmenu)
+            closeSubmenu(true)
+    }
+
     function close() {
         _pendingPopup = false
+        keyboardMode = false
+        highlightedIndex = -1
         openAnim.stop()
         closeSubmenu(true)
         closeAnim.start()
@@ -537,6 +647,7 @@ Item {
             spacing: 2
 
             Repeater {
+                id: menuRepeater
                 model: root.menuModel
                 delegate: Loader {
                     id: delegateLoader
@@ -686,6 +797,7 @@ Item {
                     width: submenuColumn.width
                     sourceComponent: modelData.separator ? submenuSeparatorComponent : submenuItemComponent
                     property var subItemData: modelData
+                    property int subItemIndex: index
                 }
             }
         }
@@ -931,7 +1043,8 @@ Item {
             height: 32
             width: parent ? parent.width : 260
             radius: Theme.radiusMedium
-            color: itemMa.containsMouse
+            color: (itemMa.containsMouse
+                    || (root.keyboardMode && !root._inSubmenu && root.highlightedIndex === itemIndex))
                 ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.1)
                 : "transparent"
             Behavior on color {
@@ -973,7 +1086,10 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onEntered: root.closeSubmenu(true)
+                onEntered: {
+                    root.highlightedIndex = itemIndex
+                    root.closeSubmenu(true)
+                }
                 onClicked: {
                     if (itemData && itemData.action)
                         root.executeAction(itemData.action, itemData.desktopFile || "", itemData.mimeType || "")
@@ -991,7 +1107,8 @@ Item {
             width: parent ? parent.width : 260
             radius: Theme.radiusMedium
             readonly property bool isActive: root.submenuVisible && root.activeSubmenuKey === root.submenuKeyForItem(itemData)
-            color: (submenuMa.containsMouse || isActive)
+            color: (submenuMa.containsMouse || isActive
+                    || (root.keyboardMode && !root._inSubmenu && root.highlightedIndex === itemIndex))
                 ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.1)
                 : "transparent"
             Behavior on color {
@@ -1038,7 +1155,10 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onEntered: root.openSubmenu(itemData, submenuTrigger)
+                onEntered: {
+                    root.highlightedIndex = itemIndex
+                    root.openSubmenu(itemData, submenuTrigger)
+                }
                 onClicked: root.openSubmenu(itemData, submenuTrigger)
             }
         }
@@ -1051,7 +1171,8 @@ Item {
             height: 30
             radius: Theme.radiusMedium
             opacity: 1
-            color: subItemMa.containsMouse
+            color: (subItemMa.containsMouse
+                    || (root.keyboardMode && root._inSubmenu && root.highlightedSubmenuIndex === subItemIndex))
                 ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.1)
                 : "transparent"
             Behavior on color {
@@ -1109,6 +1230,7 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
+                onEntered: root.highlightedSubmenuIndex = subItemIndex
                 onClicked: {
                     if (subItemData && subItemData.action)
                         root.executeAction(subItemData.action, subItemData.desktopFile || "", subItemData.mimeType || "")
