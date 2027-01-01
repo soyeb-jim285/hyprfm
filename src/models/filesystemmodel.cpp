@@ -2237,10 +2237,11 @@ QVariantList FileSystemModel::availableApps(const QString &mimeType) const
     if (mimeType.isEmpty())
         return apps;
 
-    // Inside a Flatpak this transparently runs `flatpak-spawn --host gio
-    // mime <type>` so we see the host's MIME associations and host apps.
-    QString output = runHostTool(QStringLiteral("gio"),
-                                 {QStringLiteral("mime"), mimeType});
+    // Keep gio's headings stable for the parser below without changing
+    // HyprFM's locale. runHostTool still runs it on the host inside Flatpak.
+    QString output = runHostTool(QStringLiteral("env"),
+                                 {QStringLiteral("LC_ALL=C"), QStringLiteral("gio"),
+                                  QStringLiteral("mime"), mimeType});
 
     // Parse "gio mime" output — registered apps appear after "Registered applications:"
     bool inRegistered = false;
