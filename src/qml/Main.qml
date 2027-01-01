@@ -4420,6 +4420,7 @@ ApplicationWindow {
 
                                 onInteractionStarted: root.setActivePane("primary")
                                 onFileActivated: (filePath, isDirectory) => root.handlePaneFileActivated("primary", filePath, isDirectory)
+                                onOpenInNewTabRequested: path => root.openPathInNewTab(path)
                                 // Model resets also clear selection; only an
                                 // interaction should switch the active pane.
                                 onSelectionChanged: {
@@ -4522,6 +4523,7 @@ ApplicationWindow {
 
                                     onInteractionStarted: root.setActivePane("secondary")
                                     onFileActivated: (filePath, isDirectory) => root.handlePaneFileActivated("secondary", filePath, isDirectory)
+                                    onOpenInNewTabRequested: path => root.openPathInNewTab(path)
                                     onSelectionChanged: {
                                         root.updateSelectionStatus()
                                     }

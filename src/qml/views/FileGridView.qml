@@ -27,6 +27,7 @@ GridView {
     }
 
     signal fileActivated(string filePath, bool isDirectory)
+    signal openInNewTabRequested(string path)
     signal contextMenuRequested(string filePath, bool isDirectory, point position)
     signal interactionStarted()
     signal transferRequested(var paths, string destinationPath, bool moveOperation)
@@ -842,6 +843,12 @@ GridView {
                         : delegateItem.isSelected ? Theme.accent : "transparent"
             border.width: folderDropArea.containsDrag ? 2
                         : delegateItem.isSelected ? 2 : 0
+        }
+
+        TapHandler {
+            acceptedButtons: Qt.MiddleButton
+            enabled: delegateItem.isDir
+            onTapped: root.openInNewTabRequested(delegateItem.filePath)
         }
 
         MouseArea {

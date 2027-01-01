@@ -299,6 +299,7 @@ install is needed there.
 | `Ctrl+F` | Search |
 | `F5` | Refresh |
 | `Ctrl+Return` | Open in a new tab |
+| `Middle-click` a folder | Open the folder in a new tab |
 | `Ctrl+Shift+Return` | Open in the split pane |
 | `Type any letter` | Type-ahead jump to file |
 

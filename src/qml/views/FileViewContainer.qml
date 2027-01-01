@@ -21,6 +21,7 @@ Item {
     property real settledWidthOffset: 0
 
     signal fileActivated(string filePath, bool isDirectory)
+    signal openInNewTabRequested(string path)
     signal contextMenuRequested(string filePath, bool isDirectory, point position)
     signal selectionChanged()
     signal interactionStarted()
@@ -104,6 +105,7 @@ Item {
                 currentPath: root.currentPath
 
                 onFileActivated: (fp, isDir) => root.fileActivated(fp, isDir)
+                onOpenInNewTabRequested: path => root.openInNewTabRequested(path)
                 onContextMenuRequested: (fp, isDir, pos) => root.contextMenuRequested(fp, isDir, pos)
                 onSelectedIndicesChanged: root.selectionChanged()
                 onInteractionStarted: root.interactionStarted()
@@ -135,6 +137,7 @@ Item {
                 sortAscending: root.sortAscending
 
                 onFileActivated: (fp, isDir) => root.fileActivated(fp, isDir)
+                onOpenInNewTabRequested: path => root.openInNewTabRequested(path)
                 onContextMenuRequested: (fp, isDir, pos) => root.contextMenuRequested(fp, isDir, pos)
                 onSortRequested: (col, asc) => root.sortRequested(col, asc)
                 onSelectedIndicesChanged: root.selectionChanged()
@@ -165,6 +168,7 @@ Item {
                 currentPath: root.currentPath
 
                 onFileActivated: (fp, isDir) => root.fileActivated(fp, isDir)
+                onOpenInNewTabRequested: path => root.openInNewTabRequested(path)
                 onContextMenuRequested: (fp, isDir, pos) => root.contextMenuRequested(fp, isDir, pos)
                 onSelectionChanged: root.selectionChanged()
                 onInteractionStarted: root.interactionStarted()

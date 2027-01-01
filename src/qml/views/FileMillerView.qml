@@ -22,6 +22,7 @@ FocusScope {
     property int cursorIndex: currentColumn.cursorIndex
 
     signal fileActivated(string filePath, bool isDirectory)
+    signal openInNewTabRequested(string path)
     signal contextMenuRequested(string filePath, bool isDirectory, point position)
     signal selectionChanged()
     signal interactionStarted()
@@ -413,6 +414,12 @@ FocusScope {
                                 : Theme.subtext
                         }
                     }
+                }
+
+                TapHandler {
+                    acceptedButtons: Qt.MiddleButton
+                    enabled: parentDelegate.isDir
+                    onTapped: root.openInNewTabRequested(parentDelegate.filePath)
                 }
 
                 MouseArea {
@@ -1040,6 +1047,12 @@ FocusScope {
                             color: Theme.subtext
                         }
                     }
+                }
+
+                TapHandler {
+                    acceptedButtons: Qt.MiddleButton
+                    enabled: currentDelegate.isDir
+                    onTapped: root.openInNewTabRequested(currentDelegate.filePath)
                 }
 
                 MouseArea {

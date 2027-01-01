@@ -1846,6 +1846,42 @@ private slots:
         QTRY_VERIFY(item->isVisible());
     }
 
+    void testMiddleClickFolder_data()
+    {
+        QTest::addColumn<QString>("mode");
+        for (const QString &mode : {QString("grid"), QString("detailed"), QString("miller")})
+            QTest::newRow(qPrintable(mode)) << mode;
+    }
+
+    void testMiddleClickFolder()
+    {
+        QFETCH(QString, mode);
+        App app;
+        const QString root = app.home.filePath("browse");
+        QVERIFY(QDir().mkpath(root + "/target"));
+        QVERIFY(QFile(root + "/sample.txt").open(QIODevice::WriteOnly));
+        QVERIFY(app.load());
+        auto *original = app.tabModel->activeTab();
+        original->navigateTo(root);
+        original->setViewMode(mode);
+        const int count = app.tabModel->rowCount();
+        auto row = [&](const QString &name) {
+            auto *item = App::findText(app.window->contentItem(), name);
+            while (item && item->property("filePath").toString() != root + "/" + name)
+                item = item->parentItem();
+            return item;
+        };
+        QTRY_VERIFY(row("sample.txt") && row("sample.txt")->isVisible());
+        QTest::mouseClick(app.window, Qt::MiddleButton, {}, app.center(row("sample.txt")));
+        QCOMPARE(app.tabModel->rowCount(), count);
+        QCOMPARE(app.window->property("currentSelectedCount").toInt(), 0);
+        QTRY_VERIFY(row("target") && row("target")->isVisible());
+        QTest::mouseClick(app.window, Qt::MiddleButton, {}, app.center(row("target")));
+        QTRY_COMPARE(app.tabModel->rowCount(), count + 1);
+        QCOMPARE(app.tabModel->activeTab()->currentPath(), root + "/target");
+        QCOMPARE(original->currentPath(), root);
+    }
+
     // single_click_opens_folders: a click opens a folder, Ctrl+click only
     // selects it, and a habitual double-click does not carry its second
     // click into the folder it just opened (#51).

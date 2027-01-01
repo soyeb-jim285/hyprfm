@@ -98,6 +98,7 @@ FocusScope {
     }
 
     signal fileActivated(string filePath, bool isDirectory)
+    signal openInNewTabRequested(string path)
     signal contextMenuRequested(string filePath, bool isDirectory, point position)
     signal sortRequested(string column, bool ascending)
     signal interactionStarted()
@@ -1275,6 +1276,12 @@ FocusScope {
                             }
                         }
 
+                    }
+
+                    TapHandler {
+                        acceptedButtons: Qt.MiddleButton
+                        enabled: detRow.isDir
+                        onTapped: root.openInNewTabRequested(detRow.filePath)
                     }
 
                     MouseArea {
