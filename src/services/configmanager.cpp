@@ -895,7 +895,7 @@ button_layout = ":minimize,maximize,close"
 # Available: name, size, modified, type, permissions, owner, group, created,
 # accessed, extension, mime, git, symlink
 # Right-click the header to toggle columns, drag headers to reorder, drag the
-# line between two headers to resize.
+# line after a header to resize it. "name" fills the row unless it has a width.
 columns = ["name", "size", "modified", "type"]
 column_widths = { size = 110, modified = 140, type = 80 }
 
@@ -1030,6 +1030,7 @@ void ConfigManager::setListColumnsNormalized(const QStringList &columns, const Q
         {"extension", 70}, {"mime", 160}, {"git", 70}, {"symlink", 180},
     };
     constexpr int kMinWidth = 40;
+    constexpr int kMinNameWidth = 120;
     const QStringList known = knownListColumns();
 
     QStringList normalized;
@@ -1047,6 +1048,8 @@ void ConfigManager::setListColumnsNormalized(const QStringList &columns, const Q
     for (auto it = widths.constBegin(); it != widths.constEnd(); ++it) {
         if (defaultWidths.contains(it.key()))
             m_listColumnWidths[it.key()] = qMax(kMinWidth, it.value().toInt());
+        else if (it.key() == "name") // no default: unset means "fill the row"
+            m_listColumnWidths[it.key()] = qMax(kMinNameWidth, it.value().toInt());
     }
 }
 

@@ -249,25 +249,25 @@ private slots:
         QTRY_COMPARE(h.view.cursor().shape(), Qt::SizeHorCursor);
     }
 
-    void testGripDragMovesTheBoundaryUnderTheCursor()
+    void testGripDragResizesTheColumnOnItsLeft()
     {
         Harness h;
         QVERIFY(h.load());
         QQuickItem *grip = h.item("headerGrip_size");
+        QQuickItem *name = h.item("headerColumn_name");
         QQuickItem *size = h.item("headerColumn_size");
         QQuickItem *modified = h.item("headerColumn_modified");
-        QVERIFY(grip && size && modified);
-        const qreal boundaryBefore = size->x() + size->width();
+        QVERIFY(grip && name && size && modified);
+        const int nameBefore = int(name->width());
 
-        // Name (fill) is left of this line, so dragging it right must shrink
-        // Modified and leave Size alone — the line itself moves by +40.
         const QPoint start = h.center(grip);
-        h.drag(start, start + QPoint(40, 0));
+        h.drag(start, start + QPoint(-40, 0));
 
-        QTRY_COMPARE(int(size->x() + size->width()), int(boundaryBefore) + 40);
-        QCOMPARE(int(size->width()), 110);
-        QCOMPARE(int(modified->width()), 100);
-        QCOMPARE(h.config->listColumnWidths().value("modified").toInt(), 100);
+        // Size shrinks; Name stays put and Modified slides over unchanged.
+        QTRY_COMPARE(int(size->width()), 70);
+        QCOMPARE(int(name->width()), nameBefore);
+        QCOMPARE(int(modified->width()), 140);
+        QCOMPARE(h.config->listColumnWidths().value("size").toInt(), 70);
     }
 
     void testGripLeftOfNameResizesLeftColumn()
@@ -289,21 +289,55 @@ private slots:
         QCOMPARE(h.config->listColumnWidths().value("size").toInt(), 80);
     }
 
-    void testNameBoundaryGripResizesNextColumn()
+    void testNameGripResizesNameAndKeepsSize()
     {
         Harness h;
         QVERIFY(h.load());
         QQuickItem *grip = h.item("headerGrip_name");
+        QQuickItem *name = h.item("headerColumn_name");
         QQuickItem *size = h.item("headerColumn_size");
-        QVERIFY(grip && size);
+        QQuickItem *type = h.item("headerColumn_type");
+        QVERIFY(grip && name && size && type);
+        const int before = int(name->width());
+
+        QPoint start = h.center(grip);
+        h.drag(start, start + QPoint(-100, 0));
+        QTRY_COMPARE(int(name->width()), before - 100);
+        QTRY_COMPARE(int(size->x()), before - 100); // Row repositions on the next frame
         QCOMPARE(int(size->width()), 110);
+        QCOMPARE(int(type->width()), 80);
+        QCOMPARE(h.config->listColumnWidths().value("name").toInt(), before - 100);
 
-        // Dragging the Name|Size line to the left makes Size wider.
+        // Back to a full row: Name fills again instead of staying pinned.
+        start = h.center(grip);
+        h.drag(start, start + QPoint(100, 0));
+        QTRY_COMPARE(int(name->width()), before);
+        QVERIFY(!h.config->listColumnWidths().contains("name"));
+        h.view.resize(1000, 600);
+        QTRY_COMPARE(int(name->width()), before + 100);
+    }
+
+    void testNameGripInFullRowTakesRoomFromWidestColumn()
+    {
+        Harness h;
+        QVERIFY(h.load());
+        h.config->saveListColumns({"name", "size", "type", "modified"}, {{"type", 400}});
+        QQuickItem *grip = h.item("headerGrip_name");
+        QQuickItem *name = h.item("headerColumn_name");
+        QQuickItem *size = h.item("headerColumn_size");
+        QQuickItem *type = h.item("headerColumn_type");
+        QQuickItem *modified = h.item("headerColumn_modified");
+        QVERIFY(grip && name && size && type && modified);
+        QTRY_COMPARE(int(type->width()), 400);
+        QTest::qWait(100);
+        const int before = int(name->width());
+
         const QPoint start = h.center(grip);
-        h.drag(start, start + QPoint(-30, 0));
-
-        QTRY_COMPARE(int(size->width()), 140);
-        QCOMPARE(h.config->listColumnWidths().value("size").toInt(), 140);
+        h.drag(start, start + QPoint(60, 0));
+        QTRY_COMPARE(int(name->width()), before + 60);
+        QCOMPARE(int(size->width()), 110);
+        QCOMPARE(int(type->width()), 340);
+        QCOMPARE(int(modified->width()), 140);
     }
 
     void testHeaderDragReordersColumnsAndSaves()
