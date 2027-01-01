@@ -119,18 +119,25 @@ Item {
         return combined
     }
 
+    // Qt's Wayland backend fills pixelDelta for physical wheel clicks too (from
+    // wl_pointer.axis), so a pixelDelta does not make an event a touchpad one.
+    // A wheel click carries an angle and no scroll phase (phases are only
+    // attached to finger scrolling); every other combination is classified
+    // as it always was.
+    function isTouchpadWheel(wheel) {
+        if (wheel.phase === Qt.NoScrollPhase && wheel.angleDelta.y !== 0)
+            return false
+        return wheel.pixelDelta.y !== 0
+            || (wheel.phase !== Qt.NoScrollPhase && wheel.angleDelta.y === 0)
+    }
+
     function deltaFor(wheel) {
-        var isTouchpad = wheel.pixelDelta.y !== 0
+        var isTouchpad = isTouchpadWheel(wheel)
         var rawDelta = isTouchpad
             ? wheel.pixelDelta.y * touchpadMultiplier
             : (wheel.angleDelta.y / 120.0) * wheelStep * mouseWheelMultiplier
 
         return wheel.inverted ? rawDelta : -rawDelta
-    }
-
-    function shouldUseKinetic(wheel, gap) {
-        return wheel.pixelDelta.y !== 0
-            || (wheel.phase !== Qt.NoScrollPhase && wheel.angleDelta.y === 0)
     }
 
     function scrollBy(delta) {
@@ -409,10 +416,9 @@ Item {
         var gap = lastWheelTimestamp > 0 ? now - lastWheelTimestamp : 16
         var dt = Math.max(8, Math.min(24, gap))
         var instantVelocity = (delta / dt) * 1000
-        var isTouchpad = wheel.pixelDelta.y !== 0
-            || (wheel.phase !== Qt.NoScrollPhase && wheel.angleDelta.y === 0)
+        var isTouchpad = isTouchpadWheel(wheel)
 
-        kineticCandidate = isTouchpad && (kineticCandidate || shouldUseKinetic(wheel, gap))
+        kineticCandidate = isTouchpad
         scrollStarted()
         scrollBy(delta)
 
@@ -421,7 +427,7 @@ Item {
                                                 Math.min(maxVelocity, isTouchpad ? instantVelocity : 0))
             velocity = 0
             kineticCandidate = false
-            lastWheelTimestamp = now
+            lastWheelTimestamp = isTouchpad ? now : 0
             finishTimer.restart()
             return
         }
@@ -431,7 +437,11 @@ Item {
                 ? instantVelocity
                 : velocity * (1.0 - smoothing) + instantVelocity * smoothing)
             : 0
-        lastWheelTimestamp = now
+        // Only a touchpad gesture has a "previous event" to measure from. A
+        // wheel click starts no gesture, and nothing would clear the stamp:
+        // the next touchpad swipe would be taken for its continuation, with
+        // no velocity to build on.
+        lastWheelTimestamp = isTouchpad ? now : 0
 
         if (isTouchpad || hasOvershoot())
             finishTimer.restart()
