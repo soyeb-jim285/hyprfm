@@ -1,5 +1,21 @@
 #pragma once
+#include <QJsonObject>
 #include <QObject>
+#include <QString>
+
+// The view and zoom a window starts from when it has no session of its own
+// (an extra window, the file chooser): those of the window that keeps
+// session.json. An empty view mode and zeros mean "nothing saved", and the
+// window keeps its built-in defaults for them.
+struct WindowLayout {
+    QString viewMode;
+    int gridColumns = 0;
+    int rowHeightDetailed = 0;
+    int rowHeightMiller = 0;
+
+    // As session.json holds them: the active tab's view and the saved zoom.
+    static WindowLayout fromSession(const QJsonObject &session);
+};
 
 // Session-scoped view state persisted in session.json (never config.toml).
 // Currently just the zoom remembered for each view so a restart keeps the

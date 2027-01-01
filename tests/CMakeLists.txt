@@ -11,6 +11,13 @@ target_include_directories(tst_configmanager PRIVATE
 target_link_libraries(tst_configmanager PRIVATE Qt6::Test Qt6::Core Qt6::Gui Qt6::DBus)
 add_test(NAME tst_configmanager COMMAND tst_configmanager)
 
+add_executable(tst_windowlayout tst_windowlayout.cpp
+    ${CMAKE_SOURCE_DIR}/src/services/sessionstate.cpp
+)
+target_include_directories(tst_windowlayout PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_windowlayout PRIVATE Qt6::Test Qt6::Core)
+add_test(NAME tst_windowlayout COMMAND tst_windowlayout)
+
 add_executable(tst_themeloader tst_themeloader.cpp
     ${CMAKE_SOURCE_DIR}/src/services/themeloader.cpp
 )

@@ -895,18 +895,21 @@ int main(int argc, char *argv[])
     theme->loadTheme(config->theme(), themeDirs);
     mark("ThemeLoader loaded");
 
-    // Restore session (tabs + window geometry)
+    // Restore session (tabs + window geometry). Only the primary instance
+    // restores it, but the file chooser, which is a process of its own, also
+    // reads it to start from the same view and zoom.
     const QString sessionPath = configDir + "/session.json";
-    QJsonObject sessionData;
-    if (isPrimary) {
+    auto readSavedSession = [&]() {
         QFile sf(sessionPath);
         if (sf.open(QIODevice::ReadOnly)) {
             QJsonParseError parseError;
             const QJsonDocument doc = QJsonDocument::fromJson(sf.readAll(), &parseError);
             if (parseError.error == QJsonParseError::NoError && doc.isObject())
-                sessionData = doc.object();
+                return doc.object();
         }
-    }
+        return QJsonObject();
+    };
+    const QJsonObject sessionData = isPrimary ? readSavedSession() : QJsonObject();
 
     // ── Shared services: one per process, whatever the number of windows ──
     BookmarkModel *bookmarks = new BookmarkModel(&app);
@@ -1081,15 +1084,33 @@ int main(int argc, char *argv[])
     AppWindow *sessionWindow = nullptr;   // the one whose state is session.json
     AppWindow *lastActiveWindow = nullptr;
 
+    // What a window with no session of its own starts from: the view and zoom
+    // of the one that keeps session.json, as it is now, or as the file last
+    // had them when this process does not have it (the file chooser, or after
+    // the session window was closed).
+    auto layoutForNewWindow = [&]() -> WindowLayout {
+        if (!sessionWindow)
+            return WindowLayout::fromSession(readSavedSession());
+        WindowLayout layout;
+        if (auto *tab = sessionWindow->tabModel->activeTab())
+            layout.viewMode = tab->viewMode();
+        layout.gridColumns = sessionWindow->sessionState->gridColumns();
+        layout.rowHeightDetailed = sessionWindow->sessionState->rowHeightDetailed();
+        layout.rowHeightMiller = sessionWindow->sessionState->rowHeightMiller();
+        return layout;
+    };
+
     auto createWindow = [&](const QJsonObject &session, const QString &openPath, const QString &secondaryPath = QString()) -> AppWindow * {
         auto *w = new AppWindow(&app);
+        const bool hasSession = session.contains("tabs");
+        const WindowLayout layout = hasSession ? WindowLayout::fromSession(session) : layoutForNewWindow();
 
         w->tabModel = new TabListModel(w);
         w->tabModel->setDefaultViewMode(config->defaultView());
         QObject::connect(config, &ConfigManager::configChanged, w->tabModel, [config, tabModel = w->tabModel]() {
             tabModel->setDefaultViewMode(config->defaultView());
         });
-        if (session.contains("tabs")) {
+        if (hasSession) {
             w->tabModel->restoreSession(session.value("tabs").toArray(), session.value("activeTab").toInt(0));
         } else if (!openPath.isEmpty()) {
             // A window with no session starts on the requested path in its
@@ -1103,11 +1124,18 @@ int main(int argc, char *argv[])
             }
         }
 
+        // A window that restores no tabs starts in the view the session was
+        // left in, not in the configured default.
+        if (!hasSession && !layout.viewMode.isEmpty()) {
+            if (auto *tab = w->tabModel->activeTab())
+                tab->setViewMode(layout.viewMode);
+        }
+
         // Session-scoped view state (zoom per view). 0 keeps built-in defaults.
         w->sessionState = new SessionState(w);
-        w->sessionState->setGridColumns(session.value("gridColumns").toInt());
-        w->sessionState->setRowHeightDetailed(session.value("rowHeightDetailed").toInt());
-        w->sessionState->setRowHeightMiller(session.value("rowHeightMiller").toInt());
+        w->sessionState->setGridColumns(layout.gridColumns);
+        w->sessionState->setRowHeightDetailed(layout.rowHeightDetailed);
+        w->sessionState->setRowHeightMiller(layout.rowHeightMiller);
 
         const QString homePath = QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
         TabModel *activeTab = w->tabModel->activeTab();
