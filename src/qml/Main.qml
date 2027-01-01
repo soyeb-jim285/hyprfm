@@ -2190,6 +2190,7 @@ ApplicationWindow {
                 property string mimeType: ""
                 // Opened because the type has no default yet: the pick becomes it.
                 property bool makeDefault: false
+                property var launchPaths: []
                 property var allApps: []
                 property string searchText: ""
 
@@ -2202,11 +2203,14 @@ ApplicationWindow {
                         && appChooserDialog.mimeType !== ""
                         ? fileModel.availableApps(appChooserDialog.mimeType)
                         : fileModel.allInstalledApps()
+                    if (!appChooserDialog.allApps.length)
+                        appChooserDialog.allApps = fileModel.allInstalledApps()
                     appSearchField.inputItem.forceActiveFocus()
                 }
 
                 onClosed: {
                     appChooserDialog.allApps = []
+                    appChooserDialog.launchPaths = []
                     appChooserDialog.makeDefault = false
                     if (root.isShown(root.propertiesDialog) && root.propertiesDialog.props.mimeType)
                         root.propertiesDialog.apps = root.propertiesDialog.fileModelRef.availableApps(root.propertiesDialog.props.mimeType)
@@ -2286,7 +2290,8 @@ ApplicationWindow {
                                         onClicked: {
                                             if (appChooserDialog.makeDefault && appChooserDialog.mimeType !== "")
                                                 root.paneBaseModel(root.activePane).setDefaultApp(appChooserDialog.mimeType, modelData.desktopFile)
-                                            fileOps.openFileWith(appChooserDialog.filePath, modelData.desktopFile)
+                                            fileOps.openFilesWith(appChooserDialog.launchPaths.length
+                                                ? appChooserDialog.launchPaths : [appChooserDialog.filePath], modelData.desktopFile)
                                             appChooserDialog.close()
                                         }
                                     }
@@ -3268,15 +3273,16 @@ ApplicationWindow {
                     if (isDir)
                         root.navigateActivePaneTo(path)
                     else
-                        fileOps.openFile(path)
+                        fileOps.openFiles(root.launchSelection(path))
                 }
                 onOpenInNewTabRequested: (path) => root.openPathInNewTab(path)
-                onOpenWithRequested: (path, desktopFile) => fileOps.openFileWith(path, desktopFile)
+                onOpenWithRequested: (path, desktopFile) => fileOps.openFilesWith(root.launchSelection(path), desktopFile)
                 onSetDefaultAppRequested: (mimeType, desktopFile) => {
                     root.paneBaseModel(root.activePane).setDefaultApp(mimeType, desktopFile)
                 }
                 onChooseAppRequested: (path, mimeType) => {
                     appChooserDialogLoader.active = true
+                    root.appChooserDialog.launchPaths = root.launchSelection(path)
                     root.appChooserDialog.filePath = path
                     root.appChooserDialog.mimeType = mimeType
                     root.appChooserDialog.makeDefault = false
@@ -3951,6 +3957,14 @@ ApplicationWindow {
         root._operationCallbacks = pending
     }
 
+    function launchSelection(path) {
+        const items = root.getSelectedItems(root.activePane)
+        if (items.length < 2 || !items.some(item => item.path === path)
+                || items.some(item => item.isDir))
+            return [path]
+        return items.map(item => item.path)
+    }
+
     function handlePaneFileActivated(pane, filePath, isDirectory) {
         root.setActivePane(pane)
 
@@ -3969,7 +3983,7 @@ ApplicationWindow {
                 return
             root.trackArchiveExtraction(pane, filePath, dest, fileOps.archivePassword(filePath))
         } else {
-            fileOps.openFile(filePath)
+            fileOps.openFiles(root.launchSelection(filePath))
             recentFiles.addRecent(filePath)
         }
     }
@@ -4039,7 +4053,7 @@ ApplicationWindow {
                 && selectedItems[0].isDir && selectedItems[1].isDir
             ? [selectedItems[0].path, selectedItems[1].path]
             : []
-        menu.popup(position.x, position.y, fromKeyboard)
+        menu.showAt(position.x, position.y, fromKeyboard)
     }
 
     function openPathInSplitView(path) {
@@ -4489,6 +4503,8 @@ ApplicationWindow {
 
                                 FileViewContainer {
                                     id: secondaryFileViewContainer
+                                    objectName: "secondaryFileView"
+                                    secondaryPane: true
                                     // A closing pane keeps its layout while it fades out.
                                     settledWidthOffset: root.splitViewEnabled()
                                         ? Math.round(paneRow.settledSecondaryWidth)
@@ -4674,6 +4690,7 @@ ApplicationWindow {
 
         function onAppChoiceNeeded(path, mimeType) {
             appChooserDialogLoader.active = true
+            root.appChooserDialog.launchPaths = root.launchSelection(path)
             root.appChooserDialog.filePath = path
             root.appChooserDialog.mimeType = mimeType
             root.appChooserDialog.makeDefault = true

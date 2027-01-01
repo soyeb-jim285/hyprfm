@@ -28,6 +28,7 @@
 #include <QTemporaryFile>
 #include <QUuid>
 #include <QUrl>
+#include "services/gvfsuri.h"
 #include <algorithm>
 #include <unistd.h>
 
@@ -271,13 +272,13 @@ QString entryNameError(const QString &name)
 
 bool isUriPath(const QString &path)
 {
-    const QUrl url(path);
+    const QUrl url = GvfsUri::forParsing(path);
     return url.isValid() && !url.scheme().isEmpty();
 }
 
 bool isRemoteUriPath(const QString &path)
 {
-    const QUrl url(path);
+    const QUrl url = GvfsUri::forParsing(path);
     return url.isValid() && !url.scheme().isEmpty()
         && url.scheme() != QStringLiteral("file")
         && url.scheme() != QStringLiteral("trash");
@@ -304,7 +305,7 @@ QString remoteAuthority(const QString &uri)
 
 QString normalizeRemoteUri(const QString &path)
 {
-    const QUrl url(path);
+    const QUrl url = GvfsUri::forParsing(path);
     if (!url.isValid() || url.scheme().isEmpty())
         return path;
 
@@ -339,7 +340,7 @@ QString normalizeLocation(const QString &path)
     if (url.isValid() && url.scheme() == QStringLiteral("file"))
         return QDir::cleanPath(url.toLocalFile());
 
-    if (url.isValid() && !url.scheme().isEmpty())
+    if (GvfsUri::isMtp(path) || (url.isValid() && !url.scheme().isEmpty()))
         return normalizeRemoteUri(path);
 
     return QDir::cleanPath(path);
@@ -378,7 +379,7 @@ QString locationFileName(const QString &path)
 {
     const QString normalized = normalizeLocation(path);
     if (isUriPath(normalized)) {
-        const QUrl url(normalized);
+        const QUrl url = GvfsUri::forParsing(normalized);
         QString fileName = QUrl::fromPercentEncoding(url.fileName().toUtf8());
         if (!fileName.isEmpty())
             return fileName;
@@ -430,7 +431,7 @@ QString parentLocation(const QString &path)
     }
 
     if (isRemoteUriPath(normalized)) {
-        QUrl url(normalized);
+        const QUrl url = GvfsUri::forParsing(normalized);
         QString urlPath = url.path(QUrl::FullyEncoded);
         const QString base = url.scheme().toLower() + QStringLiteral("://")
             + remoteAuthority(normalized);
@@ -452,7 +453,7 @@ QString joinLocation(const QString &parentPath, const QString &name)
 {
     const QString normalizedParent = normalizeLocation(parentPath);
     if (isUriPath(normalizedParent)) {
-        const QUrl url(normalizedParent);
+        const QUrl url = GvfsUri::forParsing(normalizedParent);
         QString urlPath = url.path(QUrl::FullyEncoded);
         if (!urlPath.endsWith('/'))
             urlPath += '/';
@@ -733,7 +734,7 @@ QVariantList buildBreadcrumbs(const QString &path)
     }
 
     if (isRemoteUriPath(normalized)) {
-        const QUrl url(normalized);
+        const QUrl url = GvfsUri::forParsing(normalized);
         const QString authority = !remoteAuthority(normalized).isEmpty()
             ? QUrl::fromPercentEncoding(remoteAuthority(normalized).toUtf8())
             : url.scheme().toUpper();
@@ -1797,6 +1798,33 @@ void FileOperations::createFile(const QString &parentPath, const QString &name)
     emit operationFinished(false, error);
 }
 
+void FileOperations::openFiles(const QStringList &paths)
+{
+    const auto files = uniqueLocations(paths);
+    if (files.isEmpty())
+        return;
+    if (files.size() == 1) {
+        openFile(files.first());
+        return;
+    }
+    if (runningInFlatpak() || std::any_of(files.cbegin(), files.cend(), isUriPath)) {
+        QStringList args{"open"};
+        if (runningInFlatpak())
+            args = {"--host", "gio", "open"};
+        if (!QProcess::startDetached(runningInFlatpak() ? "flatpak-spawn" : "gio", args + files))
+            emit operationFinished(false, tr("Could not open the selected files"));
+        return;
+    }
+    // Resolve the default once. The chooser keeps the selection if the
+    // user still needs to choose an application for this type.
+    const QString mime = QMimeDatabase().mimeTypeForFile(files.first()).name();
+    const QString app = chosenDefaultApp(mime);
+    if (app.isEmpty())
+        emit appChoiceNeeded(files.first(), mime);
+    else
+        openFilesWith(files, app);
+}
+
 void FileOperations::openFile(const QString &path)
 {
     const QString normalized = normalizeLocation(path);
@@ -1913,6 +1941,11 @@ int FileOperations::emptyTrash()
 // without launching anything.
 QStringList FileOperations::desktopExecArguments(const QString &execLine, const QString &file)
 {
+    return desktopExecArguments(execLine, file.isEmpty() ? QStringList{} : QStringList{file});
+}
+
+QStringList FileOperations::desktopExecArguments(const QString &execLine, const QStringList &files)
+{
     QStringList argv;
     bool fileConsumed = false;
 
@@ -1921,8 +1954,11 @@ QStringList FileOperations::desktopExecArguments(const QString &execLine, const 
         // %f/%F take a path, %u/%U a URI; a local path satisfies both.
         if (part == QLatin1String("%f") || part == QLatin1String("%F")
             || part == QLatin1String("%u") || part == QLatin1String("%U")) {
-            if (!file.isEmpty()) {
-                argv.append(file);
+            if (!files.isEmpty()) {
+                if (part == "%F" || part == "%U")
+                    argv.append(files);
+                else
+                    argv.append(files.first());
                 fileConsumed = true;
             }
             continue;
@@ -1937,15 +1973,22 @@ QStringList FileOperations::desktopExecArguments(const QString &execLine, const 
 
     // Entries that declare no field code still expect the file as a trailing
     // argument — that is how a launcher would pass it.
-    if (!fileConsumed && !file.isEmpty())
-        argv.append(file);
+    if (!fileConsumed && !files.isEmpty())
+        argv.append(files.first());
 
     return argv;
 }
 
 void FileOperations::openFileWith(const QString &path, const QString &desktopFile)
 {
-    const QString normalized = normalizeLocation(path);
+    openFilesWith({path}, desktopFile);
+}
+
+void FileOperations::openFilesWith(const QStringList &paths, const QString &desktopFile)
+{
+    const QStringList files = uniqueLocations(paths);
+    if (files.isEmpty())
+        return;
     const QString entryPath = desktopEntryPath(desktopFile);
     if (entryPath.isEmpty()) {
         emit operationFinished(false,
@@ -1966,8 +2009,14 @@ void FileOperations::openFileWith(const QString &path, const QString &desktopFil
         // installed terminal ("Unable to find terminal required for
         // application"), which silently rules out micro, nvim, nano and every
         // other TUI editor. Run those ourselves through $TERMINAL instead.
-        const QStringList command =
-            desktopExecArguments(entry.value(QStringLiteral("Exec")).toString(), normalized);
+        const QString exec = entry.value(QStringLiteral("Exec")).toString();
+        const auto parts = QProcess::splitCommand(exec);
+        if (files.size() > 1 && !parts.contains("%F") && !parts.contains("%U")) {
+            for (const auto &file : files)
+                openFileWith(file, desktopFile);
+            return;
+        }
+        const QStringList command = desktopExecArguments(exec, files);
         if (command.isEmpty()) {
             emit operationFinished(false,
                 QStringLiteral("'%1' has no runnable Exec line").arg(desktopFile));
@@ -1988,7 +2037,8 @@ void FileOperations::openFileWith(const QString &path, const QString &desktopFil
         if (hostEntryPath.startsWith(QLatin1String("/run/host/")))
             hostEntryPath.remove(0, qstrlen("/run/host"));
         program = QStringLiteral("gio");
-        args = {QStringLiteral("launch"), hostEntryPath, normalized};
+        // GIO handles %F/%U as one launch and %f/%u as individual launches.
+        args = QStringList{QStringLiteral("launch"), hostEntryPath} + files;
     }
 
     // terminalCommand() already runs the terminal on the host.
@@ -2244,13 +2294,15 @@ void FileOperations::startTerminal(const QString &dirPath, const QStringList &co
 }
 
 // [[context_menu.actions]] from config.toml. The command uses desktop-entry
-// field codes (%f/%u...), and runs once per selected path so a plain
-// "convert %f out.png" works on a multi-selection without shell quoting.
+// field codes. Only plural placeholders consume the selection in one call.
 void FileOperations::runCustomAction(const QString &command, const QStringList &paths)
 {
-    for (const QString &path : paths) {
-        const QString normalized = normalizeLocation(path);
-        const QStringList argv = desktopExecArguments(command, normalized);
+    const auto parts = QProcess::splitCommand(command);
+    const bool plural = parts.contains("%F") || parts.contains("%U");
+    const QStringList files = uniqueLocations(paths);
+    for (const QString &normalized : files) {
+        const QStringList argv = plural ? desktopExecArguments(command, files)
+                                        : desktopExecArguments(command, normalized);
         if (argv.isEmpty()) {
             emit operationFinished(false, QStringLiteral("Custom action has no command"));
             return;
@@ -2264,6 +2316,8 @@ void FileOperations::runCustomAction(const QString &command, const QStringList &
                 QStringLiteral("Could not run '%1' — is it installed?").arg(argv.first()));
             return;
         }
+        if (plural)
+            break;
     }
 }
 

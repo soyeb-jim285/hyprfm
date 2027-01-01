@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include "services/networkmounts.h"
 #include <QStandardPaths>
 
 namespace {
@@ -335,5 +336,5 @@ bool GitStatusService::isRemotePath(const QString &path) const
            path.startsWith(QStringLiteral("sftp://")) ||
            path.startsWith(QStringLiteral("ftp://")) ||
            path.startsWith(QStringLiteral("trash://")) ||
-           isCloudMountPath(path);
+           NetworkMounts().contains(path);
 }

@@ -2,6 +2,7 @@
 
 #include <QLoggingCategory>
 #include <QUrl>
+#include "services/gvfsuri.h"
 
 // Turn on with QT_LOGGING_RULES="hyprfm.transfer.debug=true" to trace every
 // item. Warnings/errors go out unconditionally under hyprfm.transfer so the
@@ -13,7 +14,7 @@ namespace {
 bool isUriPath(const QString &path)
 {
     const QUrl url(path);
-    return url.isValid() && !url.scheme().isEmpty();
+    return GvfsUri::isMtp(path) || (url.isValid() && !url.scheme().isEmpty());
 }
 
 GFile *gFileForLocation(const QString &path)

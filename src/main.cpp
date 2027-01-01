@@ -26,6 +26,7 @@
 #include <QDBusReply>
 #include <QStyleHints>
 #include <QFileInfo>
+#include "services/networkmounts.h"
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <unistd.h>
@@ -654,17 +655,18 @@ int main(int argc, char *argv[])
     // file from the desktop's %F, the value of `-style fusion`, a typo) keeps
     // the plain one-path launch.
     // ponytail: a real folder named like a Qt option value still matches.
-    const auto isSplitLocation = [](const QString &path) {
-        return path.contains(QLatin1String("://")) || QFileInfo(path).isDir();
+    const NetworkMounts mounts;
+    const auto isSplitLocation = [&mounts](const QString &path) {
+        return path.contains(QLatin1String("://")) || mounts.contains(path) || QFileInfo(path).isDir();
     };
     if (!isSplitLocation(initialOpenPath) || !isSplitLocation(initialSecondaryPath))
         initialSecondaryPath.clear();
-    if (!initialOpenPath.isEmpty()) {
+    if (!initialOpenPath.isEmpty() && !mounts.contains(initialOpenPath)) {
         QFileInfo fi(initialOpenPath);
         if (fi.exists())
             initialOpenPath = fi.absoluteFilePath();
     }
-    if (!initialSecondaryPath.isEmpty()) {
+    if (!initialSecondaryPath.isEmpty() && !mounts.contains(initialSecondaryPath)) {
         QFileInfo fi(initialSecondaryPath);
         if (fi.exists())
             initialSecondaryPath = fi.absoluteFilePath();
@@ -1136,10 +1138,17 @@ int main(int argc, char *argv[])
         auto *millerPreviewModel = new FileSystemModel(w);
         millerPreviewModel->setShowHidden(config->showHidden());
         millerPreviewModel->setHiddenLast(config->hiddenLast());
+        auto *splitMillerParentModel = new FileSystemModel(w);
+        auto *splitMillerPreviewModel = new FileSystemModel(w);
+        for (auto *model : {splitMillerParentModel, splitMillerPreviewModel}) {
+            model->setShowHidden(config->showHidden());
+            model->setHiddenLast(config->hiddenLast());
+        }
         mark("fsModels populated");
         QObject::connect(config, &ConfigManager::configChanged, w,
                          [=]() {
-            for (FileSystemModel *model : {fsModel, splitFsModel, millerParentModel, millerPreviewModel}) {
+            for (FileSystemModel *model : {fsModel, splitFsModel, millerParentModel, millerPreviewModel,
+                                          splitMillerParentModel, splitMillerPreviewModel}) {
                 model->setHiddenLast(config->hiddenLast());
                 model->setShowHidden(config->showHidden());
             }
@@ -1170,6 +1179,8 @@ int main(int argc, char *argv[])
         context->setContextProperty("splitFsModel", splitFsModel);
         context->setContextProperty("millerParentModel", millerParentModel);
         context->setContextProperty("millerPreviewModel", millerPreviewModel);
+        context->setContextProperty("splitMillerParentModel", splitMillerParentModel);
+        context->setContextProperty("splitMillerPreviewModel", splitMillerPreviewModel);
         context->setContextProperty("searchProxy", searchProxy);
         context->setContextProperty("searchResults", searchResults);
         context->setContextProperty("searchService", searchService);

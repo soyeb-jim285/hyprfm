@@ -1,4 +1,6 @@
 #include <QTest>
+#include <QScopeGuard>
+#include "services/networkmounts.h"
 #include <QTemporaryDir>
 #include <QElapsedTimer>
 #include <QStorageInfo>
@@ -305,6 +307,89 @@ private slots:
         model.setRootPath(dir.path());
 
         QCOMPARE(rootSpy.count(), 0);
+    }
+
+    void testAvailableAppsUsesStableGioHeadings()
+    {
+        QTemporaryDir bin;
+        QFile gio(bin.filePath("gio"));
+        QVERIFY(gio.open(QIODevice::WriteOnly));
+        gio.write("#!/bin/sh\n[ \"$LC_ALL\" = C ] && [ \"$1\" = mime ] && [ \"$2\" = text/plain ] || exit 1\n"
+                  "printf 'Registered applications:\\n  hyprfm-test.desktop\\nRecommended applications:\\n  hyprfm-test.desktop\\n'\n");
+        gio.close();
+        QVERIFY(gio.setPermissions(gio.permissions() | QFileDevice::ExeOwner));
+        const QByteArray oldPath = qgetenv("PATH");
+        const auto restore = qScopeGuard([&] { qputenv("PATH", oldPath); });
+        qputenv("PATH", bin.path().toUtf8() + ':' + oldPath);
+        FileSystemModel model;
+        const auto apps = model.availableApps("text/plain");
+        QCOMPARE(apps.size(), 1);
+        QCOMPARE(apps.first().toMap().value("desktopFile").toString(), "hyprfm-test.desktop");
+    }
+
+    void testNetworkMountBoundaries()
+    {
+        NetworkMounts mounts("1 0 0:1 / /mnt/remote\\040disk rw - nfs4 server:/dir rw\n"
+                             "2 1 0:2 / /mnt/remote\\040disk/local rw - ext4 /dev/disk rw\n"
+                             "3 0 0:3 / /mnt/share rw - cifs //host/share rw\n");
+        QVERIFY(mounts.contains("/mnt/remote disk/hdd"));
+        QVERIFY(!mounts.contains("/mnt/remote disk/local/a"));
+        QVERIFY(!mounts.contains("/mnt/remote disk-backup"));
+        QVERIFY(mounts.contains("/mnt/share"));
+    }
+
+    void testStalledMountCanBeAbandoned()
+    {
+        QTemporaryDir bin;
+        QFile gio(bin.filePath("gio"));
+        QVERIFY(gio.open(QIODevice::WriteOnly));
+        gio.write("#!/bin/sh\nexec sleep 60\n");
+        gio.close();
+        QVERIFY(gio.setPermissions(gio.permissions() | QFileDevice::ExeOwner));
+        const QByteArray oldPath = qgetenv("PATH");
+        const auto restore = qScopeGuard([&] { qputenv("PATH", oldPath); });
+        qputenv("PATH", bin.path().toUtf8() + ':' + oldPath);
+        FileSystemModel model;
+        model.setRootPath(cloudMountsBaseDir() + "/offline");
+        QVERIFY(model.isLoading());
+        QCOMPARE(model.diskTotal(), -1);
+        QTest::qWait(50);
+        QElapsedTimer elapsed;
+        elapsed.start();
+        model.setRootPath(bin.path());
+        QTRY_COMPARE_WITH_TIMEOUT(model.rowCount(), 1, 2000);
+        QVERIFY(elapsed.elapsed() < 2500);
+        QVERIFY(model.loadError().isEmpty());
+
+        // Leave a second listing open until the production timeout. The
+        // terminated process must not replace the next folder's contents.
+        model.setRootPath(cloudMountsBaseDir() + "/offline");
+        QTRY_VERIFY_WITH_TIMEOUT(!model.isLoading(), 35000);
+        QVERIFY(!model.loadError().isEmpty());
+        model.setRootPath(bin.path());
+        QTRY_COMPARE_WITH_TIMEOUT(model.rowCount(), 1, 2000);
+        QVERIFY(model.loadError().isEmpty());
+    }
+
+    void testMtpAuthoritySurvivesGioList()
+    {
+        QTemporaryDir bin;
+        QFile gio(bin.filePath("gio"));
+        QVERIFY(gio.open(QIODevice::WriteOnly));
+        gio.write("#!/bin/sh\nfor arg do last=$arg; done\n"
+                  "[ \"$last\" = 'mtp://Phone_CID%3A0437/Internal%20storage' ] || exit 1\n"
+                  "printf '%s\\t0\\t(directory)\\tstandard::display-name=DCIM\\n' \"$last/DCIM\"\n");
+        gio.close();
+        QVERIFY(gio.setPermissions(gio.permissions() | QFileDevice::ExeOwner));
+        const QByteArray oldPath = qgetenv("PATH");
+        const auto restore = qScopeGuard([&] { qputenv("PATH", oldPath); });
+        qputenv("PATH", bin.path().toUtf8() + ':' + oldPath);
+        FileSystemModel model;
+        const QString uri = "mtp://Phone_CID%3A0437/Internal%20storage";
+        model.setRootPath(uri);
+        QCOMPARE(model.rootPath(), uri);
+        QTRY_COMPARE(model.rowCount(), 1);
+        QCOMPARE(model.filePath(0), uri + "/DCIM");
     }
 
     void testRemoteRootPathPreservesAuthorityCase()

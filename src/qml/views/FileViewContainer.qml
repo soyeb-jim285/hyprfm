@@ -33,6 +33,7 @@ Item {
     readonly property var gridViewItem: gridLoader.item
     readonly property var detailedViewItem: detailedLoader.item
     readonly property var millerViewItem: millerLoader.item
+    property bool secondaryPane: false
 
     function clamp(value, lo, hi) {
         return Math.max(lo, Math.min(hi, value))
@@ -157,6 +158,7 @@ Item {
         active: root.viewMode === "miller" || item !== null
         sourceComponent: Component {
             FileMillerView {
+                secondaryPane: root.secondaryPane
                 property bool zoomReady: false
                 visible: root.viewMode === "miller"
                 fileModel: visible ? root.fileModel : null

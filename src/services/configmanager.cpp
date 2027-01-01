@@ -9,6 +9,7 @@
 #include <QHash>
 #include <QKeySequence>
 #include <QSaveFile>
+#include "services/networkmounts.h"
 #include <QTimer>
 #include <sstream>
 #include <climits>
@@ -1634,6 +1635,7 @@ void ConfigManager::loadFolderSort()
         return;
 
     bool pruned = false;
+    const NetworkMounts network;
     const QJsonObject obj = doc.object();
     for (auto it = obj.constBegin(); it != obj.constEnd(); ++it) {
         const QString path = folderSortKey(it.key());
@@ -1643,7 +1645,7 @@ void ConfigManager::loadFolderSort()
 
         // Prune stale local paths that no longer exist. Non-local locations
         // (trash:/, sftp://, …) are kept since they can't be stat'd.
-        if (path.startsWith(QLatin1Char('/')) && !QFileInfo::exists(path)) {
+        if (path.startsWith(QLatin1Char('/')) && !network.contains(path) && !QFileInfo::exists(path)) {
             pruned = true;
             continue;
         }

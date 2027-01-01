@@ -221,6 +221,7 @@ private:
     QStorageInfo rootStorage() const;
 
     QString m_rootPath;
+    bool m_networkMount = false;
     QString m_entryPrefix;  // m_rootPath as an absolute path ending in '/'
     bool m_showHidden = false;
     bool m_hiddenLast = false;

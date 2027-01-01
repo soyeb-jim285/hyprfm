@@ -63,6 +63,7 @@ public:
     Q_INVOKABLE void createFolder(const QString &parentPath, const QString &name);
     Q_INVOKABLE void createFile(const QString &parentPath, const QString &name);
     Q_INVOKABLE void openFile(const QString &path);
+    Q_INVOKABLE void openFiles(const QStringList &paths);
     Q_INVOKABLE void openInEditor(const QString &path);
     Q_INVOKABLE bool pathExists(const QString &path) const;
     Q_INVOKABLE bool isRemotePath(const QString &path) const;
@@ -72,7 +73,9 @@ public:
     Q_INVOKABLE QVariantList breadcrumbSegments(const QString &path) const;
     Q_INVOKABLE int emptyTrash();
     Q_INVOKABLE void openFileWith(const QString &path, const QString &desktopFile);
+    Q_INVOKABLE void openFilesWith(const QStringList &paths, const QString &desktopFile);
     static QStringList desktopExecArguments(const QString &execLine, const QString &file);
+    static QStringList desktopExecArguments(const QString &execLine, const QStringList &files);
     Q_INVOKABLE bool hasClipboardImage() const;
     Q_INVOKABLE QString pasteClipboardImage(const QString &destinationDir);
     Q_INVOKABLE void copyPathToClipboard(const QString &path);

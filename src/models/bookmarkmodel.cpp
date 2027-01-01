@@ -3,6 +3,7 @@
 #include <QFileInfo>
 #include <QStandardPaths>
 #include <QUrl>
+#include "services/gvfsuri.h"
 #include <algorithm>
 #include <climits>
 
@@ -301,6 +302,8 @@ BookmarkModel::Bookmark BookmarkModel::makeBookmark(const QString &rawPath) cons
 
 QString BookmarkModel::expandPath(const QString &path)
 {
+    if (GvfsUri::isMtp(path))
+        return path;
     const QUrl url(path);
     if (url.isLocalFile())
         return QDir::cleanPath(url.toLocalFile());

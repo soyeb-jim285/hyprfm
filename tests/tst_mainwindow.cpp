@@ -140,6 +140,8 @@ class TestMainWindow : public QObject
             ctx->setContextProperty("splitFsModel", splitFsModel);
             ctx->setContextProperty("millerParentModel", millerParentModel);
             ctx->setContextProperty("millerPreviewModel", millerPreviewModel);
+            ctx->setContextProperty("splitMillerParentModel", new FileSystemModel(&owner));
+            ctx->setContextProperty("splitMillerPreviewModel", new FileSystemModel(&owner));
             ctx->setContextProperty("devices", devices);
             ctx->setContextProperty("recentFiles", recentFiles);
             ctx->setContextProperty("searchProxy", searchProxy);
@@ -882,6 +884,107 @@ private slots:
         // Short rows keep the compact default width.
         menu->setProperty("customItems", QVariantList{QVariantMap{{"text", "Open"}, {"action", "noop"}}});
         QTRY_COMPARE(menu->property("effectiveMenuWidth").toInt(), base);
+    }
+
+    void testGvfsServiceInXdgDataDirs()
+    {
+        QTemporaryDir data;
+        QVERIFY(QDir().mkpath(data.filePath("dbus-1/services")));
+        QFile service(data.filePath("dbus-1/services/org.gtk.vfs.Daemon.service"));
+        QVERIFY(service.open(QIODevice::WriteOnly));
+        service.write("[D-BUS Service]\nName=org.gtk.vfs.Daemon\nExec=/bin/true\n");
+        service.close();
+        const QByteArray previous = qgetenv("XDG_DATA_DIRS");
+        const auto restore = qScopeGuard([&] {
+            if (previous.isNull())
+                qunsetenv("XDG_DATA_DIRS");
+            else
+                qputenv("XDG_DATA_DIRS", previous);
+        });
+        qputenv("XDG_DATA_DIRS", data.path().toUtf8());
+        DependencyChecker checker;
+        for (const auto &entry : checker.dependencies()) {
+            const auto dep = entry.toMap();
+            if (dep.value("id") == "gvfs") {
+                QVERIFY(dep.value("available").toBool());
+                return;
+            }
+        }
+        QFAIL("Missing GVFS dependency entry");
+    }
+
+    void testMenuKeyNavigatesAndToggles()
+    {
+        App app;
+        QVERIFY(app.load());
+        QTest::keyClick(app.window, Qt::Key_Menu);
+        QTRY_VERIFY(app.item("contextMenu"));
+        auto *menu = app.item("contextMenu");
+        QTRY_VERIFY(menu->isVisible() && menu->property("keyboardMode").toBool());
+        QTRY_VERIFY(app.item("contextMenuContainer")->opacity() > 0.99);
+        const int first = menu->property("highlightedIndex").toInt();
+        QVERIFY(first >= 0);
+        QTest::keyClick(app.window, Qt::Key_Down);
+        QTRY_VERIFY(menu->property("highlightedIndex").toInt() > first);
+        QTest::keyClick(app.window, Qt::Key_Up);
+        QCOMPARE(menu->property("highlightedIndex").toInt(), first);
+        QTest::keyClick(app.window, Qt::Key_Menu);
+        QTRY_VERIFY(!menu->isVisible());
+    }
+
+    void testLaunchSelectionUsesAllSelectedFiles()
+    {
+        App app;
+        QVERIFY(app.load());
+        QTemporaryDir files;
+        const QString first = files.filePath("a.mp4");
+        const QString second = files.filePath("b.mp4");
+        for (const auto &name : {first, second}) {
+            QFile f(name);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+        }
+        app.tabModel->activeTab()->navigateTo(files.path());
+        auto *grid = app.item("primaryFileView")->property("gridViewItem").value<QQuickItem *>();
+        QVERIFY(grid);
+        QTRY_COMPARE(grid->property("count").toInt(), 2);
+        QVERIFY(QMetaObject::invokeMethod(grid, "selectAll"));
+        QVariant result;
+        QVERIFY(QMetaObject::invokeMethod(app.window, "launchSelection", Q_RETURN_ARG(QVariant, result),
+                                          Q_ARG(QVariant, second)));
+        QCOMPARE(result.toStringList(), QStringList({first, second}));
+    }
+
+    void testMillerSplitUsesIndependentColumns()
+    {
+        App app;
+        QVERIFY(app.load());
+        const QString left = app.home.filePath("left/current");
+        const QString right = app.home.filePath("right/current");
+        QVERIFY(QDir().mkpath(left + "/a"));
+        QVERIFY(QDir().mkpath(right + "/b"));
+        auto *tab = app.tabModel->activeTab();
+        tab->navigateTo(left);
+        tab->resetSecondaryTo(right);
+        tab->setSplitViewEnabled(true);
+        tab->setViewMode("miller");
+        auto path = [&](const char *key) {
+            return app.engine.rootContext()->contextProperty(key).value<QObject *>()->property("rootPath").toString();
+        };
+        QTRY_COMPARE(path("splitMillerParentModel"), app.home.filePath("right"));
+        QTRY_COMPARE(path("millerParentModel"), app.home.filePath("left"));
+        for (const auto &pane : {QStringLiteral("primary"), QStringLiteral("secondary")}) {
+            auto *container = app.item(pane + "FileView");
+            QVERIFY(container);
+            auto *view = container->property("millerViewItem").value<QQuickItem *>();
+            QVERIFY(view);
+            auto *column = App::findItem(view, "millerCurrentColumn");
+            QVERIFY(column);
+            QTRY_COMPARE(column->property("count").toInt(), 1);
+            QVERIFY(QMetaObject::invokeMethod(column, "selectIndex", Q_ARG(QVariant, 0),
+                                             Q_ARG(QVariant, false), Q_ARG(QVariant, false)));
+        }
+        QTRY_COMPARE(path("splitMillerPreviewModel"), right + "/b");
+        QTRY_COMPARE(path("millerPreviewModel"), left + "/a");
     }
 
     // The menu never takes focus, so nothing handled Escape and it stayed

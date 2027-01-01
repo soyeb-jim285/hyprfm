@@ -2,12 +2,13 @@
 #include <QDebug>
 #include <QFileInfo>
 #include <QUrl>
+#include "services/gvfsuri.h"
 
 namespace {
 
 bool isRemoteUri(const QString &path)
 {
-    const QUrl url(path);
+    const QUrl url = GvfsUri::forParsing(path);
     return url.isValid() && !url.scheme().isEmpty()
         && url.scheme() != QStringLiteral("file")
         && url.scheme() != QStringLiteral("trash");
@@ -15,6 +16,8 @@ bool isRemoteUri(const QString &path)
 
 QString displayNameForPath(const QString &path)
 {
+    if (GvfsUri::isMtp(path))
+        return QUrl::fromPercentEncoding(path.chopped(path.endsWith('/') ? 1 : 0).section('/', -1).toUtf8());
     const QUrl url(path);
     if (url.scheme() == QStringLiteral("trash")) {
         const QString fileName = url.fileName();
@@ -39,6 +42,13 @@ QString displayNameForPath(const QString &path)
 
 QString parentLocation(const QString &path)
 {
+    if (GvfsUri::isMtp(path)) {
+        const auto root = path.indexOf('/', 6);
+        if (root < 0 || root == path.size() - 1)
+            return path;
+        const auto slash = path.lastIndexOf('/', path.endsWith('/') ? -2 : -1);
+        return path.left(slash == root ? root + 1 : slash);
+    }
     const QUrl url(path);
     if (url.scheme() == QStringLiteral("trash")) {
         QString current = path;
@@ -62,10 +72,7 @@ QString parentLocation(const QString &path)
         return parentUrl.toString(QUrl::FullyEncoded);
     }
 
-    QDir dir(path);
-    if (dir.cdUp())
-        return dir.absolutePath();
-    return path;
+    return path.isEmpty() ? path : QFileInfo(QDir::cleanPath(path)).absolutePath();
 }
 
 }

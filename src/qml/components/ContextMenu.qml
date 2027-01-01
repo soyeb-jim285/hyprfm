@@ -211,7 +211,11 @@ Item {
         return -1
     }
 
-    function popup(x, y, fromKeyboard) {
+    function popup(x, y) {
+        showAt(x, y, false)
+    }
+
+    function showAt(x, y, fromKeyboard) {
         var key = _targetKey()
         var closedByPress = Date.now() - _rightPressCloseTime < 1000
         _rightPressCloseTime = 0
@@ -224,7 +228,6 @@ Item {
         keyboardMode = !!fromKeyboard
         _inSubmenu = false
         highlightedSubmenuIndex = -1
-        highlightedIndex = _navigateIndex(buildModel(), -1, 1)
         closeAnim.stop()
         // Drop an in-flight open animation: the manual opacity/scale reset
         // below would otherwise keep being overwritten until it finishes.
@@ -237,6 +240,7 @@ Item {
         menuContainer.opacity = 0
         menuContainer.scale = 0.88
         root.visible = true
+        highlightedIndex = keyboardMode ? _navigateIndex(menuModel, -1, 1) : -1
 
         // Fallback for re-opening while the column is already laid out (e.g.
         // another right-click elsewhere): if the height does not change,
@@ -1043,7 +1047,7 @@ Item {
             height: 32
             width: parent ? parent.width : 260
             radius: Theme.radiusMedium
-            color: (itemMa.containsMouse
+            color: ((!root.keyboardMode && itemMa.containsMouse)
                     || (root.keyboardMode && !root._inSubmenu && root.highlightedIndex === itemIndex))
                 ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.1)
                 : "transparent"
@@ -1087,8 +1091,10 @@ Item {
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onEntered: {
-                    root.highlightedIndex = itemIndex
-                    root.closeSubmenu(true)
+                    // Opening under a stationary pointer must not change
+                    // which action the next Enter key will run.
+                    if (!root.keyboardMode)
+                        root.closeSubmenu(true)
                 }
                 onClicked: {
                     if (itemData && itemData.action)
@@ -1107,7 +1113,7 @@ Item {
             width: parent ? parent.width : 260
             radius: Theme.radiusMedium
             readonly property bool isActive: root.submenuVisible && root.activeSubmenuKey === root.submenuKeyForItem(itemData)
-            color: (submenuMa.containsMouse || isActive
+            color: ((!root.keyboardMode && submenuMa.containsMouse) || isActive
                     || (root.keyboardMode && !root._inSubmenu && root.highlightedIndex === itemIndex))
                 ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.1)
                 : "transparent"
@@ -1156,8 +1162,8 @@ Item {
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onEntered: {
-                    root.highlightedIndex = itemIndex
-                    root.openSubmenu(itemData, submenuTrigger)
+                    if (!root.keyboardMode)
+                        root.openSubmenu(itemData, submenuTrigger)
                 }
                 onClicked: root.openSubmenu(itemData, submenuTrigger)
             }
@@ -1171,7 +1177,7 @@ Item {
             height: 30
             radius: Theme.radiusMedium
             opacity: 1
-            color: (subItemMa.containsMouse
+            color: ((!root.keyboardMode && subItemMa.containsMouse)
                     || (root.keyboardMode && root._inSubmenu && root.highlightedSubmenuIndex === subItemIndex))
                 ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.1)
                 : "transparent"
@@ -1230,7 +1236,6 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onEntered: root.highlightedSubmenuIndex = subItemIndex
                 onClicked: {
                     if (subItemData && subItemData.action)
                         root.executeAction(subItemData.action, subItemData.desktopFile || "", subItemData.mimeType || "")

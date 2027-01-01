@@ -3,6 +3,8 @@
 #include <QJsonObject>
 #include <QFileInfo>
 #include <QUrl>
+#include "services/gvfsuri.h"
+#include "services/networkmounts.h"
 
 namespace {
 
@@ -12,7 +14,7 @@ QString normalizedSessionPath(const QString &path)
         return QDir::homePath();
 
     const QUrl url(path);
-    if (url.scheme() == QStringLiteral("trash"))
+    if (GvfsUri::isMtp(path) || url.scheme() == QStringLiteral("trash") || NetworkMounts().contains(path))
         return path;
     if (url.isValid() && !url.scheme().isEmpty() && url.scheme() != QStringLiteral("file"))
         return path;

@@ -148,6 +148,35 @@ private slots:
 
     // --- Desktop entry Exec= parsing (Open With) ---
 
+    void testPluralDesktopLaunch()
+    {
+        QTemporaryDir dir;
+        const QStringList files{dir.filePath("one clip.mp4"), dir.filePath("two.mp4")};
+        for (const auto &name : files) {
+            QFile file(name);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        QCOMPARE(FileOperations::desktopExecArguments("mpv -- %F", files),
+                 QStringList({"mpv", "--"}) + files);
+        QCOMPARE(FileOperations::desktopExecArguments("mpv %U", files), QStringList{"mpv"} + files);
+        QFile player(dir.filePath("player"));
+        QVERIFY(player.open(QIODevice::WriteOnly));
+        player.write("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$0.args\"\n");
+        player.close();
+        QVERIFY(player.setPermissions(player.permissions() | QFile::ExeOwner));
+        QFile desktop(dir.filePath("video.desktop"));
+        QVERIFY(desktop.open(QIODevice::WriteOnly));
+        desktop.write("[Desktop Entry]\nName=Video\nType=Application\nExec=" +
+                      player.fileName().toUtf8() + " -- %F\n");
+        desktop.close();
+        FileOperations ops;
+        ops.openFilesWith(files, desktop.fileName());
+        QFile args(player.fileName() + ".args");
+        QTRY_VERIFY(args.size() > 0);
+        QVERIFY(args.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(args.readAll()), "--\n" + files.join('\n') + "\n");
+    }
+
     void testDesktopExecArguments()
     {
         const QString file = "/tmp/clip.mkv";
@@ -1309,6 +1338,17 @@ private slots:
         QCOMPARE(ops.trashFilesPathFor(homeFilePath), expectedTrashPath);
         QVERIFY(!ops.isTrashPath(homeFilePath));
         QVERIFY(ops.isTrashPath(expectedTrashPath + "/example.txt"));
+    }
+
+    void testMtpParentAndBreadcrumbs()
+    {
+        FileOperations ops;
+        const QString root = "mtp://Phone_CID%3A0437/";
+        const QString storage = root + "Internal%20storage";
+        QVERIFY(ops.isRemotePath(storage));
+        QCOMPARE(ops.parentPath(storage), root);
+        QCOMPARE(ops.parentPath(storage + "/DCIM"), storage);
+        QCOMPARE(ops.breadcrumbSegments(storage).last().toMap().value("fullPath").toString(), storage);
     }
 
     void testOrdinaryPathsAreNotTrash()

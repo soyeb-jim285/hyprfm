@@ -25,6 +25,8 @@
 #include <QPointer>
 #include <QThreadPool>
 #include <QUrl>
+#include "services/gvfsuri.h"
+#include "services/networkmounts.h"
 #include "services/diskusageservice.h"
 #include <QtConcurrent>
 #include <QCollator>
@@ -85,7 +87,7 @@ void startHostToolProcess(QProcess *process, const QString &program, const QStri
 
 bool isRemoteUri(const QString &path)
 {
-    const QUrl url(path);
+    const QUrl url = GvfsUri::forParsing(path);
     return url.isValid() && !url.scheme().isEmpty()
         && url.scheme() != QStringLiteral("file")
         && url.scheme() != QStringLiteral("trash");
@@ -112,7 +114,7 @@ QString remoteAuthority(const QString &uri)
 
 QString normalizeRemoteUri(const QString &path)
 {
-    const QUrl url(path);
+    const QUrl url = GvfsUri::forParsing(path);
     if (!url.isValid() || url.scheme().isEmpty())
         return path;
 
@@ -151,7 +153,7 @@ QString normalizeLocation(const QString &path)
     if (url.isValid() && url.scheme() == QStringLiteral("file"))
         return QDir::cleanPath(url.toLocalFile());
 
-    if (url.isValid() && !url.scheme().isEmpty())
+    if (GvfsUri::isMtp(path) || (url.isValid() && !url.scheme().isEmpty()))
         return normalizeRemoteUri(path);
 
     return QDir::cleanPath(path);
@@ -169,7 +171,7 @@ QString locationFileName(const QString &path)
 {
     const QString normalized = normalizeLocation(path);
     if (isRemoteUri(normalized)) {
-        const QUrl url(normalized);
+        const QUrl url = GvfsUri::forParsing(normalized);
         QString fileName = QUrl::fromPercentEncoding(url.fileName().toUtf8());
         if (!fileName.isEmpty())
             return fileName;
@@ -190,7 +192,7 @@ QString parentLocation(const QString &path)
 {
     const QString normalized = normalizeLocation(path);
     if (isRemoteUri(normalized)) {
-        QUrl url(normalized);
+        const QUrl url = GvfsUri::forParsing(normalized);
         QString urlPath = url.path(QUrl::FullyEncoded);
         const QString base = url.scheme().toLower() + QStringLiteral("://")
             + remoteAuthority(normalized);
@@ -991,7 +993,7 @@ bool FileSystemModel::isTrashRoot() const
 
 bool FileSystemModel::isRemoteRoot() const
 {
-    return isRemoteUri(m_rootPath);
+    return m_networkMount || isRemoteUri(m_rootPath);
 }
 
 QStorageInfo FileSystemModel::rootStorage() const
@@ -1030,6 +1032,9 @@ void FileSystemModel::setRootPath(const QString &path)
         m_watcher.removePath(m_rootPath);
 
     m_rootPath = normalizedPath;
+    // Use the bounded gio subprocess for network-backed local directories.
+    // No inotify, statfs or synchronous row metadata on an offline mount.
+    m_networkMount = m_rootPath.startsWith('/') && NetworkMounts().contains(m_rootPath);
     m_entryPrefix = QDir(m_rootPath).absolutePath();
     if (!m_entryPrefix.endsWith(QLatin1Char('/')))
         m_entryPrefix += QLatin1Char('/');
@@ -1465,11 +1470,10 @@ void FileSystemModel::startRemoteMount(const QString &rootPath, int generation)
     });
     startHostToolProcess(mountProc, QStringLiteral("gio"),
                          {QStringLiteral("mount"), gioLocationArg(rootPath)});
-    QTimer::singleShot(10000, mountProc, [this, mountProc, generation]() {
-        if (mountProc == m_remoteReloadProcess
-            && generation == m_remoteReloadGeneration
-            && mountProc->state() != QProcess::NotRunning) {
-            mountProc->kill();
+    QTimer::singleShot(10000, this, [this, mountProc, generation]() {
+        if (mountProc == m_remoteReloadProcess && generation == m_remoteReloadGeneration) {
+            cancelRemoteReload();
+            setLoadError(ETIMEDOUT);
         }
     });
 }
@@ -1499,7 +1503,7 @@ void FileSystemModel::startRemoteList(const QString &rootPath, int generation, b
 
         // A crash or the timeout kill is not a missing mount; retrying would
         // only double the wait.
-        if (exitCode != 0 && status == QProcess::NormalExit && !afterMount) {
+        if (exitCode != 0 && status == QProcess::NormalExit && !afterMount && !m_networkMount) {
             process->deleteLater();
             m_remoteReloadProcess = nullptr;
             startRemoteMount(rootPath, generation);
@@ -1510,7 +1514,8 @@ void FileSystemModel::startRemoteList(const QString &rootPath, int generation, b
         m_remoteReloadProcess = nullptr;
         process->deleteLater();
 
-        if (output.isEmpty() && exitCode != 0) {
+        if (status != QProcess::NormalExit || exitCode != 0) {
+            setLoadError(status == QProcess::NormalExit ? EIO : ETIMEDOUT);
             setIsLoading(false);
             return;
         }
@@ -1518,12 +1523,19 @@ void FileSystemModel::startRemoteList(const QString &rootPath, int generation, b
         applyRemoteReload(rootPath, output);
     });
 
+    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart && process == m_remoteReloadProcess) {
+            m_remoteReloadProcess = nullptr;
+            process->deleteLater();
+            setLoadError(EIO);
+            setIsLoading(false);
+        }
+    });
     startHostToolProcess(process, QStringLiteral("gio"), args);
-    QTimer::singleShot(8000, process, [this, process, generation]() {
-        if (process == m_remoteReloadProcess
-            && generation == m_remoteReloadGeneration
-            && process->state() != QProcess::NotRunning) {
-            process->kill();
+    QTimer::singleShot(m_networkMount ? 30000 : 8000, this, [this, process, generation]() {
+        if (process == m_remoteReloadProcess && generation == m_remoteReloadGeneration) {
+            cancelRemoteReload();
+            setLoadError(ETIMEDOUT);
         }
     });
 }
@@ -1533,13 +1545,18 @@ void FileSystemModel::cancelRemoteReload()
     if (!m_remoteReloadProcess)
         return;
 
-    m_remoteReloadProcess->disconnect();
-    if (m_remoteReloadProcess->state() != QProcess::NotRunning) {
-        m_remoteReloadProcess->kill();
-        m_remoteReloadProcess->waitForFinished(100);
-    }
-    m_remoteReloadProcess->deleteLater();
+    auto *process = m_remoteReloadProcess;
     m_remoteReloadProcess = nullptr;
+    process->disconnect(this);
+    if (process->state() == QProcess::NotRunning) {
+        process->deleteLater();
+    } else {
+        // Destruction waits for exit, even if the kernel has not yet
+        // delivered SIGKILL to a process blocked in filesystem I/O.
+        process->setParent(nullptr);
+        connect(process, &QProcess::finished, process, &QObject::deleteLater);
+        process->kill();
+    }
     setIsLoading(false);
 }
 
@@ -2420,7 +2437,7 @@ QVariantList FileSystemModel::pathSuggestions(const QString &input, int limit) c
         || trimmed.startsWith(QStringLiteral("~/"));
 
     const QString expanded = expandUserPath(trimmed);
-    if (isRemoteUri(expanded) || isTrashUri(expanded))
+    if (isRemoteUri(expanded) || isTrashUri(expanded) || NetworkMounts().contains(expanded))
         return suggestions;
 
     QString parentPath;

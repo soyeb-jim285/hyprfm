@@ -9,6 +9,9 @@ FocusScope {
     Accessible.name: "Miller columns view"
 
     property var fileModel: null
+    property bool secondaryPane: false
+    readonly property var parentDirectory: secondaryPane ? splitMillerParentModel : millerParentModel
+    readonly property var previewDirectory: secondaryPane ? splitMillerPreviewModel : millerPreviewModel
     // Only the search proxy has a searchQuery; other models read undefined.
     readonly property string highlightQuery:
         fileModel && fileModel.searchQuery !== undefined ? fileModel.searchQuery : ""
@@ -146,11 +149,8 @@ FocusScope {
         if (!visible)
             return
 
-        if (parentPath) {
-            millerParentModel.setRootPath(parentPath)
-        } else {
-            millerParentModel.setRootPath("")
-        }
+        if (parentDirectory)
+            parentDirectory.setRootPath(parentPath || "")
     }
 
     onCurrentPathChanged: {
@@ -201,6 +201,7 @@ FocusScope {
     }
 
     Component.onCompleted: {
+        syncParentModel()
         if (visible)
             Qt.callLater(root.ensureCurrentColumnFocus)
     }
@@ -220,7 +221,7 @@ FocusScope {
 
     function updatePreview() {
         if (!visible) {
-            millerPreviewModel.setRootPath("")
+            previewDirectory.setRootPath("")
             previewColumn.previewIsDir = false
             previewColumn.previewFilePath = ""
             return
@@ -229,7 +230,7 @@ FocusScope {
         var idx = currentColumn.cursorIndex >= 0 ? currentColumn.cursorIndex
             : (currentColumn.selectedIndices.length > 0 ? currentColumn.selectedIndices[currentColumn.selectedIndices.length - 1] : -1)
         if (idx < 0 || !fileModel) {
-            millerPreviewModel.setRootPath("")
+            previewDirectory.setRootPath("")
             previewColumn.previewIsDir = false
             previewColumn.previewFilePath = ""
             return
@@ -243,9 +244,9 @@ FocusScope {
         previewColumn.previewIsDir = isDir
         previewColumn.previewFilePath = fp
         if (isDir) {
-            millerPreviewModel.setRootPath(fp)
+            previewDirectory.setRootPath(fp)
         } else {
-            millerPreviewModel.setRootPath("")
+            previewDirectory.setRootPath("")
         }
     }
 
@@ -261,7 +262,7 @@ FocusScope {
             clip: true
             reuseItems: true
             cacheBuffer: 512
-            model: millerParentModel
+            model: root.parentDirectory
             focus: false
             boundsBehavior: Flickable.StopAtBounds
             keyNavigationEnabled: false
@@ -271,11 +272,11 @@ FocusScope {
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
             function pathForRow(row) {
-                if (!millerParentModel || row < 0)
+                if (!root.parentDirectory || row < 0)
                     return ""
-                if (millerParentModel.filePath)
-                    return millerParentModel.filePath(row)
-                return millerParentModel.data(millerParentModel.index(row, 0), 258) || ""
+                if (root.parentDirectory.filePath)
+                    return root.parentDirectory.filePath(row)
+                return root.parentDirectory.data(root.parentDirectory.index(row, 0), 258) || ""
             }
 
             function rowForPath(path) {
@@ -315,7 +316,7 @@ FocusScope {
             }
 
             Connections {
-                target: millerParentModel
+                target: root.parentDirectory
                 ignoreUnknownSignals: true
 
                 function onModelReset() {
@@ -1519,7 +1520,7 @@ FocusScope {
                         id: previewDirList
                         anchors.fill: parent
                         visible: previewColumn.previewIsDir
-                        model: millerPreviewModel
+                        model: root.previewDirectory
                         clip: true
                         reuseItems: true
                         cacheBuffer: 256
