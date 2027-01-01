@@ -12,6 +12,10 @@ Item {
     property var directoryFiles: []
     property bool active: false
     property var fileModel: fsModel
+    property bool scratchpadAvailable: false
+    property bool scratchpadOpen: false
+    readonly property alias scratchpadHost: card
+    signal scratchpadRequested()
 
     property var fileProps: ({})
     readonly property var textPreview: previewLoader.textPreview
@@ -380,6 +384,7 @@ Item {
         wheel.accepted = true
     }
 
+    Keys.enabled: !root.scratchpadOpen
     Keys.onEscapePressed: (event) => {
         event.accepted = true
         closePreview()
@@ -693,6 +698,27 @@ Item {
                             hoverEnabled: true
                             onClicked: root.cycleFile(1)
                         }
+                    }
+                }
+
+                HoverRect {
+                    objectName: "quickScratchpadButton"
+                    visible: root.scratchpadAvailable
+                    width: 34
+                    height: 34
+                    activeFocusOnTab: visible
+                    border.width: activeFocus ? 1 : 0
+                    border.color: Theme.accent
+                    Accessible.role: Accessible.Button
+                    tooltip: qsTr("Scratchpad")
+                    onClicked: root.scratchpadRequested()
+                    Keys.onReturnPressed: root.scratchpadRequested()
+                    Keys.onSpacePressed: root.scratchpadRequested()
+
+                    IconFileText {
+                        anchors.centerIn: parent
+                        size: 18
+                        color: Theme.text
                     }
                 }
 

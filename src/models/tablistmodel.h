@@ -29,7 +29,7 @@ public:
     void setActiveIndex(int index);
 
     TabModel *activeTab() const;
-    TabModel *tabAt(int index) const;
+    Q_INVOKABLE TabModel *tabAt(int index) const;
 
     Q_INVOKABLE void addTab();
     // Show `path`: activate the tab that already displays it, else open a
