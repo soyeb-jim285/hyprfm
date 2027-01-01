@@ -44,6 +44,9 @@ Window {
     readonly property bool defaultTransparencyEnabled: true
     readonly property real defaultTransparencyLevel: 1.0
     readonly property bool defaultAnimationsEnabled: true
+    readonly property bool defaultAlternatingRows: true
+    readonly property bool defaultSelectionBorder: true
+    readonly property bool defaultFlushRows: false
     readonly property int defaultAnimDurationFast: 100
     readonly property int defaultAnimDuration: 200
     readonly property int defaultAnimDurationSlow: 350
@@ -108,6 +111,9 @@ Window {
     property bool draftTransparencyEnabled: config.transparencyEnabled
     property real draftTransparencyLevel: config.transparencyLevel
     property bool draftAnimationsEnabled: config.animationsEnabled
+    property bool draftAlternatingRows: config.alternatingRows
+    property bool draftSelectionBorder: config.selectionBorder
+    property bool draftFlushRows: config.flushRows
     property int draftAnimDurationFast: config.animDurationFast
     property int draftAnimDuration: config.animDuration
     property int draftAnimDurationSlow: config.animDurationSlow
@@ -309,6 +315,9 @@ Window {
         draftTransparencyEnabled = defaultTransparencyEnabled
         draftTransparencyLevel = defaultTransparencyLevel
         draftAnimationsEnabled = defaultAnimationsEnabled
+        draftAlternatingRows = defaultAlternatingRows
+        draftSelectionBorder = defaultSelectionBorder
+        draftFlushRows = defaultFlushRows
         draftAnimDurationFast = defaultAnimDurationFast
         draftAnimDuration = defaultAnimDuration
         draftAnimDurationSlow = defaultAnimDurationSlow
@@ -369,6 +378,9 @@ Window {
             draftTransparencyEnabled = config.transparencyEnabled
             draftTransparencyLevel = config.transparencyLevel
             draftAnimationsEnabled = config.animationsEnabled
+            draftAlternatingRows = config.alternatingRows
+            draftSelectionBorder = config.selectionBorder
+            draftFlushRows = config.flushRows
             draftAnimDurationFast = config.animDurationFast
             draftAnimDuration = config.animDuration
             draftAnimDurationSlow = config.animDurationSlow
@@ -455,6 +467,9 @@ Window {
             transparencyEnabled: draftTransparencyEnabled,
             transparencyLevel: draftTransparencyLevel,
             animationsEnabled: draftAnimationsEnabled,
+            alternatingRows: draftAlternatingRows,
+            selectionBorder: draftSelectionBorder,
+            flushRows: draftFlushRows,
             animDurationFast: draftAnimDurationFast,
             animDuration: draftAnimDuration,
             animDurationSlow: draftAnimDurationSlow,
@@ -728,6 +743,36 @@ Window {
                 onMoved: (value) => {
                     root.draftRadiusLarge = Math.round(value)
                     root.queueSettingsApply()
+                }
+            }
+
+            Q.Toggle {
+                Layout.fillWidth: true
+                label: "Alternating row colors"
+                checked: root.draftAlternatingRows
+                onToggled: (value) => {
+                    root.draftAlternatingRows = value
+                    root.applySettingsNow()
+                }
+            }
+
+            Q.Toggle {
+                Layout.fillWidth: true
+                label: "Outline selected items"
+                checked: root.draftSelectionBorder
+                onToggled: (value) => {
+                    root.draftSelectionBorder = value
+                    root.applySettingsNow()
+                }
+            }
+
+            Q.Toggle {
+                Layout.fillWidth: true
+                label: "Square, gapless list rows"
+                checked: root.draftFlushRows
+                onToggled: (value) => {
+                    root.draftFlushRows = value
+                    root.applySettingsNow()
                 }
             }
         }
