@@ -421,7 +421,15 @@ FocusScope {
                 total += columnWidth(columns[i])
         return total
     }
-    readonly property int colName: Math.max(120, root.width - 16 - fixedColumnsWidth)
+    readonly property int minNameWidth: 120
+    readonly property int columnsSpace: root.width - 16
+    // Name fills the row until a resize leaves room to spare; from then on it
+    // has a width of its own, still capped so the row fits a narrower window.
+    readonly property int colName: {
+        var fill = columnsSpace - fixedColumnsWidth
+        var own = columnWidths["name"]
+        return Math.max(minNameWidth, own === undefined ? fill : Math.min(own, fill))
+    }
     // Header drag state (index of the column being moved, -1 when idle).
     property int dragSourceIndex: -1
     // Only reorders and toggles animate; resizes and the initial layout snap,
@@ -467,9 +475,37 @@ FocusScope {
         var w = columnWidths[key]
         return w === undefined ? 80 : w
     }
-    function setColumnWidth(key, width) {
+    // Resize one column; those before it stay put, those after it slide along.
+    // `start` holds every width at press time, so dragging back undoes a squeeze.
+    function resizeColumn(index, width, start, nameFilled) {
+        var nameAt = columns.indexOf("name")
+        function minOf(i) { return i === nameAt ? minNameWidth : minColumnWidth }
+
+        var widths = start.slice()
+        var room = columnsSpace
+        for (var i = 0; i < widths.length; ++i)
+            if (i !== index)
+                room -= i < index ? widths[i] : minOf(i)
+        widths[index] = Math.max(minOf(index), Math.min(room, Math.round(width)))
+
+        var spare = columnsSpace - widths.reduce(function(a, b) { return a + b }, 0)
+        // Full row: the widest column after this one gives way first.
+        while (spare < 0) {
+            var widest = -1
+            for (i = index + 1; i < widths.length; ++i)
+                if (widths[i] > minOf(i) && (widest < 0 || widths[i] > widths[widest]))
+                    widest = i
+            if (widest < 0) break
+            --widths[widest]
+            ++spare
+        }
+
         var w = Object.assign({}, columnWidths)
-        w[key] = Math.max(minColumnWidth, Math.round(width))
+        for (i = 0; i < widths.length; ++i)
+            w[columns[i]] = widths[i]
+        // No spare room, or Name sits after the grip and can soak it up: fill.
+        if (spare <= 0 || (nameFilled && nameAt > index))
+            delete w["name"]
         columnWidths = w
     }
     function moveColumn(from, to) {
@@ -708,7 +744,6 @@ FocusScope {
                         required property int index
                         required property string key
                         readonly property var spec: root.columnCatalog[key]
-                        readonly property bool fills: key === "name"   // takes the remaining width, no grip
                         objectName: "headerColumn_" + key
                         width: root.columnWidth(key)
                         height: 28
@@ -811,19 +846,8 @@ FocusScope {
                         }
 
                         // Resize grip straddling this column's right boundary.
-                        // Name soaks up whatever width the others leave, so the
-                        // line under the cursor only follows the cursor if we
-                        // resize the neighbour on the side *away* from Name:
-                        // Name at/left of the line → shrink the right column by
-                        // dx; Name to the right → grow the left column by dx.
                         MouseArea {
                             objectName: "headerGrip_" + hdrItem.key
-                            readonly property bool fillOnLeft: root.columns.indexOf("name") <= hdrItem.index
-                            readonly property string targetKey: fillOnLeft
-                                ? (hdrItem.index + 1 < columnModel.count ? columnModel.get(hdrItem.index + 1).key : "")
-                                : hdrItem.key
-                            readonly property int direction: fillOnLeft ? -1 : 1
-                            visible: targetKey !== ""
                             anchors.right: parent.right
                             anchors.rightMargin: -6
                             anchors.top: parent.top
@@ -833,7 +857,8 @@ FocusScope {
                             cursorShape: Qt.SizeHorCursor
                             preventStealing: true
                             property real startX: 0
-                            property int startWidth: 0
+                            property var startWidths: []
+                            property bool nameFilled: true
 
                             // Boundary highlight so it is obvious what you are grabbing
                             Rectangle {
@@ -851,12 +876,13 @@ FocusScope {
                             onPressed: (mouse) => {
                                 root.interactionStarted()
                                 startX = mapToItem(root, mouse.x, 0).x
-                                startWidth = root.columnWidth(targetKey)
+                                startWidths = root.columns.map(root.columnWidth)
+                                nameFilled = root.columnWidths["name"] === undefined
                             }
                             onPositionChanged: (mouse) => {
                                 if (!pressed) return
                                 var dx = mapToItem(root, mouse.x, 0).x - startX
-                                root.setColumnWidth(targetKey, startWidth + direction * dx)
+                                root.resizeColumn(hdrItem.index, startWidths[hdrItem.index] + dx, startWidths, nameFilled)
                             }
                             onReleased: root.saveColumns()
                         }
@@ -1182,7 +1208,7 @@ FocusScope {
                         }
 
                         Text {
-                            width: root.colName - 20
+                            width: root.colName - x - 8
                             anchors.verticalCenter: parent.verticalCenter
                             textFormat: root.highlightQuery ? Text.StyledText : Text.PlainText
                             text: root.highlightQuery
