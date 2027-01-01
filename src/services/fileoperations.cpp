@@ -18,17 +18,24 @@
 #include <QMimeData>
 #include <QMimeDatabase>
 #include <QPixmap>
+#include <QPointer>
 #include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QSettings>
 #include <QSet>
 #include <QStandardPaths>
 #include <QStorageInfo>
+#include <QStringConverter>
+#include <QThreadPool>
 #include <csignal>
+#include <cstring>
 #include <QTemporaryFile>
 #include <QUuid>
 #include <QUrl>
 #include <algorithm>
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #undef signals
@@ -1769,6 +1776,176 @@ void FileOperations::createFile(const QString &parentPath, const QString &name)
         return;
     }
     emit operationFinished(false, error);
+}
+
+int FileOperations::saveTextFile(const QString &path, const QString &text,
+                                 qint64 expectedMtimeMs,
+                                 const QString &encoding,
+                                 const QString &lineEnding)
+{
+    const QString normalized = normalizeLocation(path);
+    const int opId = m_nextEditSaveId++;
+
+    QString immediateError;
+    if (normalized.isEmpty())
+        immediateError = tr("No file selected");
+    else if (isUriPath(normalized) || isTrashPath(normalized)
+             || normalized.startsWith(QLatin1String("computer://"))
+             || !QDir::isAbsolutePath(normalized))
+        immediateError = tr("Only local files can be edited inline");
+
+    if (!immediateError.isEmpty()) {
+        QMetaObject::invokeMethod(this, [this, opId, normalized, immediateError]() {
+            emit textFileSaved(opId, normalized, false, immediateError, -1);
+        }, Qt::QueuedConnection);
+        return opId;
+    }
+
+    struct EditSaveResult {
+        bool success = false;
+        QString error;
+        qint64 newMtimeMs = -1;
+        QString resolvedTarget;
+    };
+
+    QString normalizedText = text;
+    normalizedText.replace(QLatin1String("\r\n"), QLatin1String("\n"));
+    if (lineEnding == QLatin1String("crlf"))
+        normalizedText.replace(QLatin1Char('\n'), QLatin1String("\r\n"));
+
+    QByteArray encodedBytes;
+    if (encoding == QLatin1String("utf-8-bom")) {
+        encodedBytes = QByteArray("\xEF\xBB\xBF", 3) + normalizedText.toUtf8();
+    } else if (encoding == QLatin1String("utf-16le")) {
+        QStringEncoder enc(QStringEncoder::Utf16LE);
+        encodedBytes = QByteArray("\xFF\xFE", 2) + enc.encode(normalizedText);
+    } else if (encoding == QLatin1String("utf-16be")) {
+        QStringEncoder enc(QStringEncoder::Utf16BE);
+        encodedBytes = QByteArray("\xFE\xFF", 2) + enc.encode(normalizedText);
+    } else if (encoding == QLatin1String("latin-1")) {
+        encodedBytes = normalizedText.toLatin1();
+    } else {
+        encodedBytes = normalizedText.toUtf8();
+    }
+
+    QPointer<FileOperations> guard(this);
+    QThreadPool::globalInstance()->start([guard, opId, normalized, expectedMtimeMs, encodedBytes]() {
+        EditSaveResult res;
+        const QFileInfo origInfo(normalized);
+        QString targetPath = normalized;
+        if (origInfo.isSymLink()) {
+            targetPath = origInfo.canonicalFilePath();
+            if (targetPath.isEmpty()) {
+                res.error = QObject::tr("Broken symbolic link");
+            }
+        }
+        res.resolvedTarget = targetPath;
+
+        if (res.error.isEmpty()) {
+            const QByteArray targetNative = QFile::encodeName(targetPath);
+            struct stat st{};
+            if (::stat(targetNative.constData(), &st) != 0) {
+                res.error = errno ? QString::fromLocal8Bit(std::strerror(errno))
+                                  : QObject::tr("File no longer exists");
+            } else if (!S_ISREG(st.st_mode)) {
+                res.error = QObject::tr("Only regular files can be edited inline");
+            } else {
+                const mode_t origMode = st.st_mode & 07777;
+                const qint64 currentMtimeMs = QFileInfo(targetPath).lastModified().toMSecsSinceEpoch();
+                if (expectedMtimeMs >= 0 && currentMtimeMs != expectedMtimeMs) {
+                    res.error = QStringLiteral("conflict:")
+                        + QObject::tr("File changed on disk since you opened it");
+                } else {
+                    const auto writeAll = [](int fd, const QByteArray &bytes, int *errOut) -> bool {
+                        const char *ptr = bytes.constData();
+                        qsizetype remaining = bytes.size();
+                        while (remaining > 0) {
+                            const ssize_t n = ::write(fd, ptr, static_cast<size_t>(remaining));
+                            if (n < 0) {
+                                if (errno == EINTR)
+                                    continue;
+                                if (errOut)
+                                    *errOut = errno;
+                                return false;
+                            }
+                            ptr += n;
+                            remaining -= n;
+                        }
+                        return true;
+                    };
+
+                    const QString parentDir = QFileInfo(targetPath).absolutePath();
+                    const QString tempPath = joinLocation(
+                        parentDir,
+                        QStringLiteral(".hyprfm-edit-") + QUuid::createUuid().toString(QUuid::WithoutBraces));
+                    const QByteArray tmpNative = QFile::encodeName(tempPath);
+
+                    const int fd = ::open(tmpNative.constData(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC,
+                                          origMode & 0777);
+                    if (fd < 0) {
+                        const int openErr = errno;
+                        if (openErr == EACCES || openErr == EPERM || openErr == EROFS) {
+                            // Fallback when directory is read-only/sticky but the target file itself is writable.
+                            QFile direct(targetPath);
+                            if (!direct.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                                res.error = direct.errorString();
+                            } else if (direct.write(encodedBytes) != encodedBytes.size() || !direct.flush()) {
+                                res.error = direct.errorString();
+                            } else {
+                                ::fsync(direct.handle());
+                                direct.close();
+                                res.success = true;
+                                res.newMtimeMs = QFileInfo(targetPath).lastModified().toMSecsSinceEpoch();
+                            }
+                        } else {
+                            res.error = QString::fromLocal8Bit(std::strerror(openErr));
+                        }
+                    } else {
+                        int ioErr = 0;
+                        bool ok = writeAll(fd, encodedBytes, &ioErr);
+                        if (ok && ::fchmod(fd, origMode) != 0) {
+                            ioErr = errno;
+                            ok = false;
+                        }
+                        if (ok)
+                            ::fsync(fd);
+                        if (::close(fd) != 0 && ok) {
+                            ioErr = errno;
+                            ok = false;
+                        }
+                        if (!ok) {
+                            ::unlink(tmpNative.constData());
+                            res.error = ioErr ? QString::fromLocal8Bit(std::strerror(ioErr))
+                                              : QObject::tr("Could not save file");
+                        } else if (::rename(tmpNative.constData(), targetNative.constData()) != 0) {
+                            const int renErr = errno;
+                            ::unlink(tmpNative.constData());
+                            res.error = QString::fromLocal8Bit(std::strerror(renErr));
+                        } else {
+                            res.success = true;
+                            res.newMtimeMs = QFileInfo(targetPath).lastModified().toMSecsSinceEpoch();
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!guard)
+            return;
+        QMetaObject::invokeMethod(guard.data(), [guard, opId, normalized, res]() {
+            if (!guard)
+                return;
+            if (res.success) {
+                QStringList changed{normalized};
+                if (!res.resolvedTarget.isEmpty() && res.resolvedTarget != normalized)
+                    changed.append(res.resolvedTarget);
+                guard->emitChangedPaths(changed);
+            }
+            emit guard->textFileSaved(opId, normalized, res.success, res.error, res.newMtimeMs);
+        }, Qt::QueuedConnection);
+    });
+
+    return opId;
 }
 
 void FileOperations::openFile(const QString &path)

@@ -51,6 +51,25 @@ ApplicationWindow {
     readonly property string unifiedTrashPath: "trash:///"
     readonly property bool isTrashView: fileOps.isTrashPath(panePath(activePane))
     readonly property bool isRemoteView: fileOps.isRemotePath(panePath(activePane))
+    property bool closingConfirmed: false
+    readonly property bool editingPreviewSource: (!!quickPreview && quickPreview.editingPreview)
+        || (!!primaryFileViewContainer && primaryFileViewContainer.editingPreview)
+        || (!!secondaryPaneLoader.item && !!secondaryPaneLoader.item.fileView
+            && secondaryPaneLoader.item.fileView.editingPreview)
+
+    function hasUnsavedPreviewEdit() {
+        const secondary = secondaryPaneLoader.item ? secondaryPaneLoader.item.fileView : null
+        return (!!root.quickPreview && root.quickPreview.hasUnsavedEdit)
+            || (!!primaryFileViewContainer && primaryFileViewContainer.hasUnsavedPreviewEdit)
+            || (!!secondary && secondary.hasUnsavedPreviewEdit)
+    }
+
+    onClosing: (close) => {
+        if (!root.closingConfirmed && root.hasUnsavedPreviewEdit()) {
+            close.accepted = false
+            root.openDialog(unsavedCloseConfirmDialogLoader)
+        }
+    }
 
     // ── Sync fsModel when active tab changes; quit on last tab closed ───────
     Connections {
@@ -665,10 +684,12 @@ ApplicationWindow {
             && !root.isShown(root.conflictDialog)
             && !root.isShown(root.deleteConfirmDialog)
             && !root.isShown(root.emptyTrashConfirmDialog)
+            && !root.isShown(root.unsavedCloseConfirmDialog)
             && !root.isShown(root.customActionConfirmDialog)
             && !root.isShown(root.terminalPasteConfirmDialog)
             && !root.isShown(root.runExecutableDialog)
             && !(root.quickPreview && root.quickPreview.active)
+            && !root.editingPreviewSource
     }
 
     function scheduleActivePaneFocus() {
@@ -3232,6 +3253,27 @@ ApplicationWindow {
     }
     readonly property var emptyTrashConfirmDialog: emptyTrashConfirmDialogLoader.item
 
+    Loader {
+        id: unsavedCloseConfirmDialogLoader
+        objectName: "unsavedCloseConfirmDialogLoader"
+        anchors.fill: parent
+        z: 9998
+        active: false
+        sourceComponent: Component {
+            ConfirmDialog {
+                objectName: "unsavedCloseConfirmDialog"
+                title: qsTr("Discard unsaved changes?")
+                confirmText: qsTr("Discard & Close")
+                message: qsTr("The preview editor has unsaved changes. Closing now will discard them.")
+                onAccepted: {
+                    root.closingConfirmed = true
+                    root.close()
+                }
+            }
+        }
+    }
+    readonly property var unsavedCloseConfirmDialog: unsavedCloseConfirmDialogLoader.item
+
     // ── Context Menu ────────────────────────────────────────────────────────
     Loader {
         id: contextMenuLoader
@@ -3520,6 +3562,7 @@ ApplicationWindow {
 
     Shortcut {
         sequence: "Backspace"
+        enabled: !root.editingPreviewSource
         onActivated: root.goActivePaneBack()
     }
 
@@ -3650,6 +3693,7 @@ ApplicationWindow {
     // File operations
     Shortcut {
         sequence: config.shortcutMap["copy"]
+        enabled: !root.editingPreviewSource
         onActivated: {
             var paths = getSelectedPaths()
             if (paths.length > 0) clipboard.copy(paths)
@@ -3658,6 +3702,7 @@ ApplicationWindow {
 
     Shortcut {
         sequence: config.shortcutMap["cut"]
+        enabled: !root.editingPreviewSource
         onActivated: {
             var paths = getSelectedPaths()
             if (paths.length > 0) clipboard.cut(paths)
@@ -3666,6 +3711,7 @@ ApplicationWindow {
 
     Shortcut {
         sequence: config.shortcutMap["paste"]
+        enabled: !root.editingPreviewSource
         onActivated: {
             if (!clipboard.hasContent && !fileOps.hasClipboardImage()) return
             if (root.paneIsRecents(activePane)) return
@@ -3677,6 +3723,7 @@ ApplicationWindow {
 
     Shortcut {
         sequence: config.shortcutMap["trash"]
+        enabled: !root.editingPreviewSource
         onActivated: {
             var paths = getSelectedPaths()
             if (paths.length === 0) return
@@ -3702,6 +3749,7 @@ ApplicationWindow {
 
     Shortcut {
         sequence: config.shortcutMap["permanent_delete"]
+        enabled: !root.editingPreviewSource
         onActivated: {
             var paths = getSelectedPaths()
             if (paths.length > 0) {
@@ -3713,16 +3761,19 @@ ApplicationWindow {
 
     Shortcut {
         sequence: config.shortcutMap["undo"]
+        enabled: !root.editingPreviewSource
         onActivated: { if (undoManager.canUndo) undoManager.undo() }
     }
 
     Shortcut {
         sequence: config.shortcutMap["redo"]
+        enabled: !root.editingPreviewSource
         onActivated: { if (undoManager.canRedo) undoManager.redo() }
     }
 
     Shortcut {
         sequence: config.shortcutMap["select_all"]
+        enabled: !root.editingPreviewSource
         onActivated: {
             var view = root.activeFileView()
             if (view) view.selectAll()
@@ -3790,6 +3841,7 @@ ApplicationWindow {
     // Quick preview (spacebar)
     Shortcut {
         sequence: config.shortcutMap["quick_preview"]
+        enabled: !root.editingPreviewSource
         onActivated: {
             if (root.quickPreview && root.quickPreview.active) {
                 root.quickPreview.active = false
@@ -3834,6 +3886,8 @@ ApplicationWindow {
                  && !root.isShown(root.newFileDialog)
                  && !root.isShown(root.deleteConfirmDialog)
                  && !root.isShown(root.emptyTrashConfirmDialog)
+                 && !root.isShown(root.unsavedCloseConfirmDialog)
+                 && !root.editingPreviewSource
         onActivated: root.closeSearch()
     }
 

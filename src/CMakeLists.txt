@@ -33,6 +33,13 @@ set(HYPRFM_SOURCES
 )
 
 qt_add_executable(hyprfm ${HYPRFM_SOURCES})
+if(TARGET Qt6::WebEngineQuick)
+    target_link_libraries(hyprfm PRIVATE Qt6::WebEngineQuick Qt6::WebEngineCore)
+    target_compile_definitions(hyprfm PRIVATE HYPRFM_WEBENGINE)
+    qt_add_resources(hyprfm "html_preview"
+        PREFIX "/"
+        FILES qml/components/HtmlPreview.qml)
+endif()
 
 if(HYPRFM_TERMINAL)
     target_sources(hyprfm PRIVATE terminal/terminalview.cpp terminal/terminalview.h)
@@ -121,7 +128,10 @@ list(APPEND hyprfm_qml_module_args
         qml/components/ConfirmDialog.qml
         qml/components/QuillThemeBinding.qml
         qml/components/RemoteConnectDialog.qml
+        qml/components/MarkdownGraphics.qml
+        qml/components/HtmlPreviewLoader.qml
         qml/components/PreviewLoader.qml
+        qml/components/PreviewSourceEditor.qml
         qml/components/QuickPreview.qml
         qml/components/CsvTable.qml
         qml/components/Toast.qml
@@ -199,6 +209,10 @@ if(HYPRFM_TERMINAL)
     list(APPEND hyprfm_qml_module_args qml/components/TerminalPanel.qml)
 endif()
 
+find_package(Qt6QuickVectorImage CONFIG QUIET)
+if(TARGET Qt6::QuickVectorImage)
+    list(APPEND hyprfm_qml_module_args qml/components/MarkdownVectorImage.qml)
+endif()
 qt_add_qml_module(hyprfm ${hyprfm_qml_module_args})
 
 # The app logo, for the About page; the installed copy is only in the icon
@@ -267,6 +281,7 @@ target_link_libraries(hyprfm PRIVATE
     Qt6::QuickControls2
     Qt6::DBus
     Qt6::Svg
+    hyprfm_markdown
     Qt6::Network
     Qt6::Concurrent
     PkgConfig::GIO

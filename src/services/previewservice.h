@@ -27,7 +27,7 @@ public:
 
     bool pdfPreviewAvailable() const;
 
-    // Async entry point. `kind` is one of "text", "pdf", "archive",
+    // Async entry point. `kind` is one of "text", "source", "pdf", "archive",
     // "directory", or "" for metadata only. Results arrive on previewReady;
     // anything superseded by a newer request is dropped, never emitted.
     //
@@ -39,13 +39,23 @@ public:
     // ignores it.
     Q_INVOKABLE void requestPreview(const QString &requester, const QString &path,
                                     const QString &kind,
-                                    const QString &password = QString());
+                                    const QString &password = QString(), bool lightTheme = false);
 
     // Invalidates that requester's in-flight work without starting more.
     Q_INVOKABLE void cancelPreview(const QString &requester);
 
     Q_INVOKABLE QVariantMap loadTextPreview(const QString &path, int maxBytes = 131072,
-                                            int maxLines = 400) const;
+                                            int maxLines = 400, bool lightTheme = false,
+                                            bool sourceOnly = false) const;
+    static constexpr int kMaxEditableTextBytes = 2 * 1024 * 1024;
+    Q_INVOKABLE QVariantMap loadEditableText(const QString &path, int maxBytes = kMaxEditableTextBytes) const;
+    Q_INVOKABLE void requestEditableText(const QString &requester, const QString &path,
+                                         int maxBytes = kMaxEditableTextBytes);
+    Q_INVOKABLE void cancelEditableText(const QString &requester);
+    Q_INVOKABLE bool hasSourceView(const QString &name) const;
+    Q_INVOKABLE QVariantMap prepareMarkdownGraphics(QObject *document, const QString &html) const;
+    Q_INVOKABLE QVariantList layoutMarkdownGraphics(QObject *document, const QVariantList &images,
+                                                   qreal zoom, qreal width) const;
     Q_INVOKABLE QVariantMap loadDirectoryPreview(const QString &path, int maxEntries = 40) const;
     Q_INVOKABLE QVariantMap loadArchivePreview(const QString &path, int maxEntries = 200,
                                                const QString &password = QString()) const;
@@ -55,7 +65,7 @@ public:
 
     // Converts bat's ANSI-coloured output to escaped HTML. Public so it can
     // be unit-tested against hostile byte sequences.
-    static QString ansiToHtml(const QByteArray &ansiText);
+    static QString ansiToHtml(const QByteArray &ansiText, bool literalSource = false);
 
 public slots:
     // Re-check availability of external tools (pdftoppm/pdfinfo). Called
@@ -66,13 +76,14 @@ public slots:
 signals:
     void supportChanged();
     void previewReady(const QString &requester, const QString &path, const QVariantMap &data);
+    void editableTextReady(const QString &requester, const QString &path, const QVariantMap &data);
 
 private:
     // Runs on a worker thread. Excludes font previews on purpose:
     // QFontDatabase is GUI-thread-only, so QML still calls loadFontPreview
     // directly (it is a local file read, not a subprocess).
     QVariantMap buildPreview(const QString &path, const QString &kind,
-                             const QString &password) const;
+                             const QString &password, bool lightTheme) const;
 
     QByteArray readPathBytes(const QString &path, qint64 maxBytes, bool *truncated,
                              QString *error) const;
