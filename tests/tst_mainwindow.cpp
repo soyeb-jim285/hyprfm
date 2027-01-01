@@ -2208,6 +2208,30 @@ private slots:
         }
     }
 
+    void testHidingLastQuickAccessEntryCollapsesSection()
+    {
+        App app;
+        QVERIFY(app.load());
+        auto *config = app.owner.findChild<ConfigManager *>();
+        auto *home = app.item("quickAccess_Home");
+        auto *separator = app.item("quickAccessSeparator");
+        QVERIFY(config && home && separator);
+        auto *column = home->parentItem();
+        QStringList hidden{"Recents", "Trash", "Network", "Pictures", "Downloads"};
+        config->saveSettings({{"hiddenQuickAccess", hidden}});
+        QTRY_COMPARE(column->height(), home->height());
+        QVERIFY(home->isVisible() && separator->isVisible());
+
+        hidden.append("Home");
+        config->saveSettings({{"hiddenQuickAccess", hidden}});
+        QTRY_COMPARE(column->height(), 0);
+        QVERIFY(!separator->isVisible());
+
+        hidden.removeLast();
+        config->saveSettings({{"hiddenQuickAccess", hidden}});
+        QTRY_VERIFY(column->height() > 0 && separator->isVisible());
+    }
+
     void testSidebarHeaderChoices()
     {
         App app;

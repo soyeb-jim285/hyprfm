@@ -251,6 +251,7 @@ Rectangle {
 
         // Separator between quick access and bookmarks
         Rectangle {
+            objectName: "quickAccessSeparator"
             visible: quickAccessColumn.implicitHeight > 0
             Layout.fillWidth: true
             Layout.leftMargin: Theme.spacing
