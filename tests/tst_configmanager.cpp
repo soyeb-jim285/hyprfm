@@ -731,6 +731,41 @@ private slots:
         QCOMPARE(mgr3.dependencyStartupCheck(), true);
     }
 
+    void testWatcherIgnoresEmptyMidSaveConfig()
+    {
+        QTemporaryDir dir;
+        QString path = dir.path() + "/config.toml";
+        ConfigManager mgr(path);
+        mgr.saveSettings(QVariantMap{
+            {"hiddenQuickAccess", QStringList{"Pictures", "Network", "Trash"}}
+        });
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray saved = f.readAll();
+        f.close();
+        QByteArray edited = saved;
+        edited.replace(", 'Network'", "");
+        edited.replace(", \"Network\"", "");
+        QVERIFY(edited != saved);
+
+        // Truncate, then write: what an in-place editor save looks like.
+        QTest::qWait(1100);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.close();
+        QTest::qWait(20);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(edited);
+        f.close();
+
+        QTRY_COMPARE_WITH_TIMEOUT(mgr.hiddenQuickAccess(), QStringList({"Pictures", "Trash"}), 3000);
+
+        // A lone empty file never wipes the settings.
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.close();
+        QTest::qWait(600);
+        QCOMPARE(mgr.hiddenQuickAccess(), QStringList({"Pictures", "Trash"}));
+    }
+
     void testSaveHiddenQuickAccess()
     {
         QTemporaryDir dir;

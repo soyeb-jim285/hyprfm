@@ -9,6 +9,7 @@
 #include <QHash>
 #include <QKeySequence>
 #include <QSaveFile>
+#include <QTimer>
 #include <sstream>
 #include <climits>
 
@@ -229,21 +230,40 @@ ConfigManager::ConfigManager(const QString &configPath, QObject *parent, const Q
     // the directory too — it survives the replacement — and re-arm the file
     // watch from either signal.
     m_configModified = QFileInfo(m_configPath).lastModified();
-    const auto rearmAndReload = [this]() {
+    // Editors often save in several steps (truncate, then write), and each
+    // step fires the watcher. Reading on the first one sees an empty file,
+    // which parses fine and resets every setting to its default; if the
+    // final write then lands on the same mtime, it is never picked up. Wait
+    // for the writes to settle and read once.
+    auto *reloadDebounce = new QTimer(this);
+    reloadDebounce->setSingleShot(true);
+    reloadDebounce->setInterval(150);
+    connect(reloadDebounce, &QTimer::timeout, this, [this]() {
         const QFileInfo info(m_configPath);
         if (!info.exists())
             return;
         if (!m_watcher.files().contains(m_configPath))
             m_watcher.addPath(m_configPath);
+        // HyprFM never writes an empty config, so an empty file is an editor
+        // caught mid-save. Keep the current settings; the real write follows.
+        if (info.size() == 0)
+            return;
         // The directory also changes when session.json and friends are written,
         // so only reload when config.toml itself moved on.
         if (info.lastModified() == m_configModified)
             return;
         m_configModified = info.lastModified();
         reload();
+    });
+    const auto scheduleReload = [this, reloadDebounce]() {
+        // Re-arm straight away: an atomic save gives the file a new inode and
+        // drops the watch, and the debounce must not leave a gap there.
+        if (QFileInfo::exists(m_configPath) && !m_watcher.files().contains(m_configPath))
+            m_watcher.addPath(m_configPath);
+        reloadDebounce->start();
     };
-    connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, rearmAndReload);
-    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, rearmAndReload);
+    connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, scheduleReload);
+    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, scheduleReload);
 
     if (QFile::exists(m_configPath))
         m_watcher.addPath(m_configPath);
