@@ -1,18 +1,37 @@
 #include "draghelper.h"
+#include "services/networkmounts.h"
 #include "providers/iconprovider.h"
 
+#include <QCoreApplication>
 #include <QDrag>
-#include <QGuiApplication>
+#include <QDropEvent>
 #include <QMimeData>
 #include <QPainter>
 #include <QPixmap>
+#include <QStorageInfo>
 #include <QTimer>
 #include <QUrl>
+#include <algorithm>
+
+namespace {
+
+QByteArray mountKeyForPath(const QString &path, const NetworkMounts &network)
+{
+    // Drag events run on the UI thread. Never probe a known remote mount here.
+    if (!path.startsWith('/') || network.contains(path))
+        return {};
+    const QStorageInfo info(path);
+    return info.isValid() ? info.device() + QByteArrayLiteral("|") + info.rootPath().toUtf8() : QByteArray{};
+}
+
+}
 
 DragHelper::DragHelper(IconProvider *iconProvider, QObject *parent)
     : QObject(parent)
     , m_iconProvider(iconProvider)
 {
+    if (auto *app = QCoreApplication::instance())
+        app->installEventFilter(this);
 }
 
 bool DragHelper::active() const
@@ -23,6 +42,45 @@ bool DragHelper::active() const
 QStringList DragHelper::activePaths() const
 {
     return m_activePaths;
+}
+
+bool DragHelper::eventFilter(QObject *watched, QEvent *event)
+{
+    // QML's DragEvent exposes the proposed action but not the modifiers.
+    if (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove
+            || event->type() == QEvent::Drop) {
+        m_dropModifiers = static_cast<QDropEvent *>(event)->modifiers();
+    } else if (event->type() == QEvent::DragLeave) {
+        m_dropModifiers = Qt::NoModifier;
+    }
+    return QObject::eventFilter(watched, event);
+}
+
+int DragHelper::defaultFileDropAction(const QStringList &paths, const QString &destination) const
+{
+    const NetworkMounts network;
+    const QByteArray targetMount = mountKeyForPath(destination, network);
+    if (!targetMount.isEmpty() && !paths.isEmpty()
+            && std::all_of(paths.cbegin(), paths.cend(), [&](const QString &path) {
+                return mountKeyForPath(path, network) == targetMount;
+            }))
+        return Qt::MoveAction;
+    return Qt::CopyAction;
+}
+
+int DragHelper::fileDropAction(int defaultAction, int supportedActions) const
+{
+    const bool copy = supportedActions & Qt::CopyAction;
+    const bool move = supportedActions & Qt::MoveAction;
+    if (m_dropModifiers.testFlag(Qt::ControlModifier))
+        return copy ? Qt::CopyAction : Qt::IgnoreAction;
+    if (move && m_dropModifiers.testFlag(Qt::ShiftModifier))
+        return Qt::MoveAction;
+    if (supportedActions & defaultAction)
+        return defaultAction;
+    if (copy)
+        return Qt::CopyAction;
+    return Qt::IgnoreAction;
 }
 
 void DragHelper::startDrag(const QStringList &filePaths,
@@ -108,7 +166,7 @@ void DragHelper::startDrag(const QStringList &filePaths,
         drag->setPixmap(pixmap);
         drag->setHotSpot(QPoint(iconSize / 2, count > 1 ? badgeH / 2 + iconSize / 2 : iconSize / 2));
 
-        drag->exec(Qt::CopyAction | Qt::MoveAction, Qt::MoveAction);
+        drag->exec(Qt::CopyAction | Qt::MoveAction, Qt::CopyAction);
 
         m_activePaths.clear();
         m_active = false;
