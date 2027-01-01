@@ -12,6 +12,9 @@ FocusScope {
     property var selectedIndices: []
     property int lastSelectedIndex: -1   // anchor for shift-selection
     property int cursorIndex: -1         // moving end for keyboard navigation
+    // The sort the header shows. The view never changes it itself: a header
+    // click asks the host (sortRequested), which applies the sort and feeds
+    // it back, so the header can only show a sort that is in effect.
     property string sortColumn: "name"
     property bool sortAscending: true
 
@@ -383,13 +386,7 @@ FocusScope {
     }
 
     function clickHeader(col) {
-        if (sortColumn === col) {
-            sortAscending = !sortAscending
-        } else {
-            sortColumn = col
-            sortAscending = true
-        }
-        root.sortRequested(sortColumn, sortAscending)
+        root.sortRequested(col, sortColumn === col ? !sortAscending : true)
     }
 
     // Columns. Keys and defaults live in ConfigManager::knownListColumns();

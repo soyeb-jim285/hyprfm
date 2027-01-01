@@ -10,6 +10,11 @@ Item {
     property string currentPath: ""
     // Why the folder could not be listed; shown instead of an empty view (#74).
     property string loadError: ""
+    // The sort applied to the model, which the host owns (a tab, or the file
+    // picker). The detailed view's header shows it; a click on the header
+    // comes back out through sortRequested.
+    property string sortBy: "name"
+    property bool sortAscending: true
     // How much wider this view will be once a running pane animation ends
     // (negative when it is shrinking). The grid is laid out at that width
     // and clipped by the pane, so its columns do not reflow every frame.
@@ -124,6 +129,9 @@ Item {
                 visible: root.viewMode === "detailed"
                 viewModel: visible ? root.fileModel : null
                 currentPath: root.currentPath
+
+                sortColumn: root.sortBy
+                sortAscending: root.sortAscending
 
                 onFileActivated: (fp, isDir) => root.fileActivated(fp, isDir)
                 onContextMenuRequested: (fp, isDir, pos) => root.contextMenuRequested(fp, isDir, pos)

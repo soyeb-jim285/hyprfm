@@ -18,6 +18,10 @@ Window {
     title: (picker.options.title || (saving ? qsTr("Save file") : qsTr("Open file"))) + " — HyprFM"
 
     readonly property bool saving: picker.options.mode === "save"
+    // The sort shown in the list header; a header click changes it and sorts
+    // the model.
+    property string sortBy: "name"
+    property bool sortAscending: true
     property string viewMode: config.defaultView === "grid" ? "grid" : "detailed"
     property bool sidebarVisible: true
     property var selectedPaths: []
@@ -163,6 +167,8 @@ Window {
                             fileModel: picker
                             currentPath: fsModel.rootPath
                             viewMode: root.viewMode
+                            sortBy: root.sortBy
+                            sortAscending: root.sortAscending
                             onFileActivated: (path, isDirectory) => {
                                 if (isDirectory) root.navigate(path)
                                 else if (root.saving) {
@@ -175,7 +181,11 @@ Window {
                                 }
                             }
                             onSelectionChanged: root.selectionChanged()
-                            onSortRequested: (column, ascending) => fsModel.sortByColumn(column, ascending)
+                            onSortRequested: (column, ascending) => {
+                                root.sortBy = column
+                                root.sortAscending = ascending
+                                fsModel.sortByColumn(column, ascending)
+                            }
                         }
                     }
                 }

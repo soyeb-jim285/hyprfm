@@ -4386,6 +4386,8 @@ ApplicationWindow {
                                 loadError: root.paneIsRecents("primary") || root.paneShowsSearchResults("primary")
                                     ? "" : root.paneBaseModel("primary").loadError
                                 viewMode: tabModel.activeTab ? tabModel.activeTab.viewMode : "grid"
+                                sortBy: tabModel.activeTab ? tabModel.activeTab.sortBy : "name"
+                                sortAscending: tabModel.activeTab ? tabModel.activeTab.sortAscending : true
                                 currentPath: root.panePath("primary")
 
                                 onInteractionStarted: root.setActivePane("primary")
@@ -4484,6 +4486,8 @@ ApplicationWindow {
                                     loadError: root.paneIsRecents("secondary") || root.paneShowsSearchResults("secondary")
                                         ? "" : root.paneBaseModel("secondary").loadError
                                     viewMode: tabModel.activeTab ? tabModel.activeTab.viewMode : "grid"
+                                    sortBy: tabModel.activeTab ? tabModel.activeTab.sortBy : "name"
+                                    sortAscending: tabModel.activeTab ? tabModel.activeTab.sortAscending : true
                                     currentPath: root.panePath("secondary")
 
                                     onInteractionStarted: root.setActivePane("secondary")
