@@ -178,14 +178,16 @@ Window {
         { title: "Layout", iconComponent: layoutSectionIcon },
         { title: "Motion", iconComponent: motionSectionIcon },
         { title: "Tools", iconComponent: toolsSectionIcon },
-        { title: "About", iconComponent: aboutSectionIcon }
+        { title: "About", iconComponent: aboutSectionIcon },
+        { title: "Plugins", iconComponent: toolsSectionIcon }
     ]
     readonly property var sectionItems: [
         { title: "Look & Feel", subtitle: "Theme, typography, icons, and surface styling.", iconComponent: paletteSectionIcon },
         { title: "Layout", subtitle: "Sidebar behavior, file visibility, and toolbar controls.", iconComponent: layoutSectionIcon },
         { title: "Motion", subtitle: "Animation timing and easing across the interface.", iconComponent: motionSectionIcon },
         { title: "Tools", subtitle: "Shortcuts, remote locations, and config behavior.", iconComponent: toolsSectionIcon },
-        { title: "About", subtitle: "Version, license, and where HyprFM lives.", iconComponent: aboutSectionIcon }
+        { title: "About", subtitle: "Version, license, and where HyprFM lives.", iconComponent: aboutSectionIcon },
+        { title: "Plugins", subtitle: "Choose which features start with HyprFM.", iconComponent: toolsSectionIcon }
     ]
 
     function showSection(index) {
@@ -1416,6 +1418,68 @@ Window {
         }
     }
 
+    readonly property var startupPlugins: typeof pluginReport === "undefined" ? null : pluginReport
+    property var pluginChanges: ({})
+    property string pluginMessage: ""
+
+    function changePlugin(id, value) {
+        if (!config.savePluginPreference(id, value)) {
+            pluginMessage = "Could not save. Check config.toml and file permissions."
+            return
+        }
+        const changes = Object.assign({}, pluginChanges)
+        changes[id] = value
+        pluginChanges = changes
+        pluginMessage = "Saved. Quit all HyprFM windows and reopen to apply changes."
+    }
+
+    Component {
+        id: pluginsPageComponent
+        ColumnLayout {
+            width: pageLoader.width
+            spacing: 12
+            Text {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: Theme.accent
+                font.pointSize: Theme.fontSmall
+                text: root.startupPlugins && root.startupPlugins.safeMode
+                      ? "Safe mode. Check config.toml or restart without --safe-mode."
+                      : root.pluginMessage || "Auto follows the profile. Status shows this session."
+            }
+            Text {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: Theme.accent
+                visible: text.length > 0
+                textFormat: Text.PlainText
+                text: root.startupPlugins ? root.startupPlugins.warnings.join("\n") : ""
+            }
+            Q.Dropdown {
+                Layout.fillWidth: true
+                label: "Profile"
+                enabled: root.startupPlugins !== null && !root.startupPlugins.safeMode
+                model: ["minimal", "standard", "full"]
+                currentIndex: root.optionIndex(model, root.pluginChanges[""] ||
+                    (root.startupPlugins ? root.startupPlugins.profile : "standard"), 1)
+                onSelected: (_, value) => root.changePlugin("", value)
+            }
+            Repeater {
+                model: root.startupPlugins ? root.startupPlugins.plugins : []
+                delegate: Q.Dropdown {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    label: modelData.name + " (" + modelData.reason + ")"
+                    enabled: !root.startupPlugins.safeMode && modelData.reason !== "not built"
+                    model: ["auto", "enabled", "disabled"]
+                    currentIndex: root.optionIndex(model, root.pluginChanges[modelData.id] ||
+                                                   modelData.preference, 0)
+                    onSelected: (_, value) => root.changePlugin(modelData.id, value)
+                }
+            }
+        }
+    }
+
     Component {
         id: aboutPageComponent
 
@@ -1696,7 +1760,8 @@ Window {
                                                 ? motionPageComponent
                                                 : root.currentSectionIndex === 3
                                                     ? toolsPageComponent
-                                                    : aboutPageComponent
+                                                    : root.currentSectionIndex === 5
+                                                        ? pluginsPageComponent : aboutPageComponent
                                 }
                             }
                         }

@@ -1,4 +1,4 @@
-#include "services/gitstatusservice.h"
+#include "gitstatusservice.h"
 #include "services/cloudmounts.h"
 
 #include <QDir>
@@ -53,7 +53,7 @@ void startGitTool(QProcess *process, const QStringList &arguments)
 } // namespace
 
 GitStatusService::GitStatusService(QObject *parent)
-    : QObject(parent)
+    : FileStatusProvider(parent)
 {
     m_gitAvailable = gitStatusHostToolAvailable(QStringLiteral("git"));
 

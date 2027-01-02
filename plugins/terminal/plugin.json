@@ -1,0 +1,9 @@
+{
+    "id": "terminal",
+    "name": "Built-in terminal",
+    "api": 1,
+    "standard": true,
+    "scope": "window",
+    "provides": ["terminal-panel"],
+    "requires": []
+}

@@ -59,13 +59,16 @@
 #include "services/rcloneservice.h"
 #include "services/runtimefeaturesservice.h"
 #include "services/dependencychecker.h"
-#include "services/gitstatusservice.h"
+#include "plugins/pluginregistry.h"
+#ifdef HYPRFM_GIT
+#include "gitstatusservice.h"
+#endif
 #include "services/sessionstate.h"
 #include "providers/thumbnailprovider.h"
 #include "providers/iconprovider.h"
 #include "providers/pdfpreviewprovider.h"
 #ifdef HYPRFM_TERMINAL
-#include "terminal/terminalview.h"
+#include "terminalview.h"
 #endif
 #include <QIcon>
 #include <QEvent>
@@ -400,6 +403,8 @@ void printUsage()
         "Options:\n"
         "  -n, --new-window   Open a separate window even when a path is given.\n"
         "  --file-picker FILE Open the portal file chooser from a JSON request.\n"
+        "  --list-plugins     Print the plugin startup plan as JSON and exit.\n"
+        "  --safe-mode        Start a separate window without optional plugins.\n"
         "  -h, --help         Show this help and exit.\n"
         "  -v, --version      Show the version and exit.\n"
         "\n"
@@ -566,10 +571,23 @@ palette = [
 } // namespace
 
 
+static QString configDirectory()
+{
+    // Flatpak installs historically use the host config.
+    return (QFile::exists(QStringLiteral("/.flatpak-info"))
+            ? QDir::homePath() + QStringLiteral("/.config")
+            : QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation))
+        + QStringLiteral("/hyprfm");
+}
+
 int main(int argc, char *argv[])
 {
+    bool safeMode = false;
+    bool listPlugins = false;
     for (int i = 1; i < argc; ++i) {
         const QLatin1StringView a(argv[i]);
+        if (a == "--safe-mode") safeMode = true;
+        if (a == "--list-plugins") listPlugins = true;
         if (a == "-h" || a == "--help") {
             printUsage();
             return 0;
@@ -581,6 +599,13 @@ int main(int argc, char *argv[])
         // Internal: run by soleHardwareVulkanDriver() with one driver visible.
         if (a == "--vulkan-probe")
             return hasHardwareVulkanDevice() ? 0 : 1;
+    }
+
+    if (listPlugins) {
+        QCoreApplication core(argc, argv);
+        const auto registry = PluginRegistry::fromConfig(configDirectory() + "/config.toml", safeMode);
+        printf("%s", QJsonDocument(registry.report()).toJson().constData());
+        return 0;
     }
 
     // Suppress noisy warnings:
@@ -740,7 +765,7 @@ int main(int argc, char *argv[])
         + QStringLiteral("/hyprfm.sock");
     QLocalServer *ipcServer = nullptr;
     bool isPrimary = false;
-    if (pickerRequestPath.isEmpty()) {
+    if (pickerRequestPath.isEmpty() && !safeMode) {
         QLocalSocket probe;
         probe.connectToServer(hyprfmSocketName);
         const bool instanceRunning = probe.waitForConnected(150);
@@ -821,13 +846,13 @@ int main(int argc, char *argv[])
     // Flatpak: the runtime points XDG_CONFIG_HOME at a per-app directory, and
     // Flatpak installs have always kept their config in the real
     // ~/.config/hyprfm, so following it there would lose it.
-    const bool inFlatpak = QFile::exists(QStringLiteral("/.flatpak-info"));
-    const QString configDir = (inFlatpak
-            ? QDir::homePath() + QStringLiteral("/.config")
-            : QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation))
-        + QStringLiteral("/hyprfm");
+    const QString configDir = configDirectory();
     QDir().mkpath(configDir);
     const QString configPath = configDir + "/config.toml";
+    const auto plugins = PluginRegistry::fromConfig(configPath, safeMode);
+    const auto pluginReport = plugins.report();
+    for (const auto &warning : pluginReport.value("warnings").toArray())
+        qWarning().noquote() << warning.toString();
 
     auto firstExistingDir = [](const QStringList &paths) {
         for (const QString &path : paths) {
@@ -959,7 +984,7 @@ int main(int argc, char *argv[])
     // Aggregate runtime tools + compile-time features + DBus services for the
     // in-app MissingDependenciesDialog. Replaces the older hand-rolled
     // `which` loop that only logged to stderr.
-    DependencyChecker *dependencies = new DependencyChecker(&app);
+    DependencyChecker *dependencies = new DependencyChecker(&app, plugins.enabled("git"));
 
     // When the user installs a missing tool and clicks "Re-check", propagate
     // the refresh into feature services so their Q_PROPERTY bindings (e.g.
@@ -1011,6 +1036,7 @@ int main(int argc, char *argv[])
     });
 
     QQmlContext *shared = engine.rootContext();
+    shared->setContextProperty("pluginReport", pluginReport.toVariantMap());
     shared->setContextProperty("config", config);
     shared->setContextProperty("theme", theme);
     shared->setContextProperty("bookmarks", bookmarks);
@@ -1031,10 +1057,12 @@ int main(int argc, char *argv[])
     // Registered here rather than with QML_ELEMENT: the generated type
     // registration does not include the header, so it only compiled when a
     // unity batch happened to.
-    qmlRegisterType<TerminalView>("HyprFM", 1, 0, "TerminalView");
-    TerminalView::setDesktopFont(desktop.monospaceFamily, desktop.monospacePointSize);
-    shared->setContextProperty("hyprfmBuiltinTerminal", true);
-    shared->setContextProperty("terminalDefaultFontSize", TerminalView::defaultFontPointSize());
+    if (plugins.enabled("terminal")) {
+        qmlRegisterType<TerminalView>("HyprFM", 1, 0, "TerminalView");
+        TerminalView::setDesktopFont(desktop.monospaceFamily, desktop.monospacePointSize);
+        shared->setContextProperty("hyprfmBuiltinTerminal", true);
+        shared->setContextProperty("terminalDefaultFontSize", TerminalView::defaultFontPointSize());
+    }
 #endif
 
     // The main window, compiled once and instantiated per window. The qrc
@@ -1174,10 +1202,12 @@ int main(int argc, char *argv[])
         splitSearchService->setObjectName("secondary");
         splitSearchService->setResultsModel(splitSearchResults);
 
-        auto *primaryGitService = new GitStatusService(w);
-        auto *secondaryGitService = new GitStatusService(w);
-        fsModel->setGitStatusService(primaryGitService);
-        splitFsModel->setGitStatusService(secondaryGitService);
+#ifdef HYPRFM_GIT
+        if (plugins.enabled("git")) {
+            fsModel->setStatusProvider(new GitStatusService(fsModel));
+            splitFsModel->setStatusProvider(new GitStatusService(splitFsModel));
+        }
+#endif
 
         auto *context = new QQmlContext(shared, w);
         context->setContextProperty("tabModel", w->tabModel);

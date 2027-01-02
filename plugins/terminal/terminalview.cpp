@@ -1,4 +1,4 @@
-#include "terminal/terminalview.h"
+#include "terminalview.h"
 
 #include <QClipboard>
 #include <QCursor>

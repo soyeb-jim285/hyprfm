@@ -1,24 +1,21 @@
 #pragma once
 
-#include <QObject>
+#include "plugins/filestatusprovider.h"
 #include <QHash>
 #include <QProcess>
 #include <QFileSystemWatcher>
 #include <QTimer>
 
-class GitStatusService : public QObject
+class GitStatusService : public FileStatusProvider
 {
     Q_OBJECT
 
 public:
     explicit GitStatusService(QObject *parent = nullptr);
 
-    void setRootPath(const QString &path);
-    QString statusForPath(const QString &path) const;
+    void setRootPath(const QString &path) override;
+    QString statusForPath(const QString &path) const override;
     bool isGitRepo() const;
-
-signals:
-    void statusChanged();
 
 private:
     void startFindRepoRoot(const QString &path);

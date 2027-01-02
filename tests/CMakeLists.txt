@@ -1,4 +1,11 @@
-# Tests will be added as backend classes are implemented
+add_executable(tst_pluginregistry tst_pluginregistry.cpp
+    ${PROJECT_SOURCE_DIR}/src/plugins/pluginregistry.cpp)
+target_include_directories(tst_pluginregistry PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_compile_definitions(tst_pluginregistry PRIVATE HYPRFM_BUILTINS="")
+target_link_libraries(tst_pluginregistry PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME tst_pluginregistry COMMAND tst_pluginregistry)
+add_test(NAME tst_plugin_diagnostics COMMAND hyprfm --safe-mode --list-plugins)
+set_tests_properties(tst_plugin_diagnostics PROPERTIES PASS_REGULAR_EXPRESSION "\"safeMode\": true")
 
 add_executable(tst_configmanager tst_configmanager.cpp
     ${CMAKE_SOURCE_DIR}/src/services/configmanager.cpp
@@ -116,7 +123,7 @@ add_test(NAME tst_diskusageservice COMMAND tst_diskusageservice)
 add_executable(tst_filesystemmodel tst_filesystemmodel.cpp
     ${CMAKE_SOURCE_DIR}/src/models/filesystemmodel.cpp
     ${CMAKE_SOURCE_DIR}/src/services/xdgtrash.cpp
-    ${CMAKE_SOURCE_DIR}/src/services/gitstatusservice.cpp
+    ${CMAKE_SOURCE_DIR}/src/plugins/filestatusprovider.h
 )
 target_include_directories(tst_filesystemmodel PRIVATE
     ${CMAKE_SOURCE_DIR}/src
@@ -124,13 +131,16 @@ target_include_directories(tst_filesystemmodel PRIVATE
 )
 target_link_libraries(tst_filesystemmodel PRIVATE Qt6::Test Qt6::Core Qt6::Gui Qt6::Svg Qt6::Concurrent)
 add_test(NAME tst_filesystemmodel COMMAND tst_filesystemmodel)
+if(HYPRFM_GIT)
+    target_link_libraries(tst_filesystemmodel PRIVATE hyprfm_git)
+endif()
 
 add_executable(tst_detailedview tst_detailedview.cpp viewharness.h
     ${CMAKE_SOURCE_DIR}/src/services/configmanager.cpp
     ${CMAKE_SOURCE_DIR}/src/services/themeloader.cpp
     ${CMAKE_SOURCE_DIR}/src/models/filesystemmodel.cpp
     ${CMAKE_SOURCE_DIR}/src/services/xdgtrash.cpp
-    ${CMAKE_SOURCE_DIR}/src/services/gitstatusservice.cpp
+    ${CMAKE_SOURCE_DIR}/src/plugins/filestatusprovider.h
 )
 target_include_directories(tst_detailedview PRIVATE
     ${CMAKE_SOURCE_DIR}/src
@@ -149,7 +159,7 @@ add_executable(tst_gridview tst_gridview.cpp viewharness.h
     ${CMAKE_SOURCE_DIR}/src/services/themeloader.cpp
     ${CMAKE_SOURCE_DIR}/src/models/filesystemmodel.cpp
     ${CMAKE_SOURCE_DIR}/src/services/xdgtrash.cpp
-    ${CMAKE_SOURCE_DIR}/src/services/gitstatusservice.cpp
+    ${CMAKE_SOURCE_DIR}/src/plugins/filestatusprovider.h
 )
 target_include_directories(tst_gridview PRIVATE
     ${CMAKE_SOURCE_DIR}/src
@@ -168,7 +178,7 @@ add_executable(tst_millerview tst_millerview.cpp viewharness.h
     ${CMAKE_SOURCE_DIR}/src/services/themeloader.cpp
     ${CMAKE_SOURCE_DIR}/src/models/filesystemmodel.cpp
     ${CMAKE_SOURCE_DIR}/src/services/xdgtrash.cpp
-    ${CMAKE_SOURCE_DIR}/src/services/gitstatusservice.cpp
+    ${CMAKE_SOURCE_DIR}/src/plugins/filestatusprovider.h
     ${CMAKE_SOURCE_DIR}/src/services/previewservice.cpp
     ${CMAKE_SOURCE_DIR}/src/services/metadataextractor.cpp
     ${CMAKE_SOURCE_DIR}/src/services/runtimefeaturesservice.cpp
@@ -190,7 +200,7 @@ add_executable(tst_viewcontextmenu tst_viewcontextmenu.cpp viewharness.h
     ${CMAKE_SOURCE_DIR}/src/services/themeloader.cpp
     ${CMAKE_SOURCE_DIR}/src/models/filesystemmodel.cpp
     ${CMAKE_SOURCE_DIR}/src/services/xdgtrash.cpp
-    ${CMAKE_SOURCE_DIR}/src/services/gitstatusservice.cpp
+    ${CMAKE_SOURCE_DIR}/src/plugins/filestatusprovider.h
     ${CMAKE_SOURCE_DIR}/src/services/previewservice.cpp
     ${CMAKE_SOURCE_DIR}/src/services/metadataextractor.cpp
     ${CMAKE_SOURCE_DIR}/src/services/runtimefeaturesservice.cpp
@@ -212,7 +222,7 @@ add_executable(tst_toolbar tst_toolbar.cpp viewharness.h
     ${CMAKE_SOURCE_DIR}/src/services/themeloader.cpp
     ${CMAKE_SOURCE_DIR}/src/models/filesystemmodel.cpp
     ${CMAKE_SOURCE_DIR}/src/services/xdgtrash.cpp
-    ${CMAKE_SOURCE_DIR}/src/services/gitstatusservice.cpp
+    ${CMAKE_SOURCE_DIR}/src/plugins/filestatusprovider.h
     ${CMAKE_SOURCE_DIR}/src/models/tablistmodel.cpp
     ${CMAKE_SOURCE_DIR}/src/models/tabmodel.cpp
 )
@@ -249,7 +259,7 @@ add_executable(tst_mainwindow tst_mainwindow.cpp
     ${CMAKE_SOURCE_DIR}/src/services/rcloneservice.cpp
     ${CMAKE_SOURCE_DIR}/src/services/runtimefeaturesservice.cpp
     ${CMAKE_SOURCE_DIR}/src/services/dependencychecker.cpp
-    ${CMAKE_SOURCE_DIR}/src/services/gitstatusservice.cpp
+    ${CMAKE_SOURCE_DIR}/src/plugins/filestatusprovider.h
     ${CMAKE_SOURCE_DIR}/src/services/sessionstate.cpp
     ${CMAKE_SOURCE_DIR}/src/services/metadataextractor.cpp
     ${CMAKE_SOURCE_DIR}/src/providers/thumbnailprovider.cpp
@@ -316,7 +326,7 @@ add_executable(tst_searchproxymodel tst_searchproxymodel.cpp
     ${CMAKE_SOURCE_DIR}/src/models/filesystemmodel.cpp
     ${CMAKE_SOURCE_DIR}/src/services/xdgtrash.cpp
     ${CMAKE_SOURCE_DIR}/src/models/searchresultsmodel.cpp
-    ${CMAKE_SOURCE_DIR}/src/services/gitstatusservice.cpp
+    ${CMAKE_SOURCE_DIR}/src/plugins/filestatusprovider.h
 )
 target_include_directories(tst_searchproxymodel PRIVATE
     ${CMAKE_SOURCE_DIR}/src
@@ -399,12 +409,9 @@ add_test(NAME tst_recentfilesmodel COMMAND tst_recentfilesmodel)
 
 # The built-in terminal (libghostty-vt) driving a real /bin/sh in a pty.
 if(HYPRFM_TERMINAL)
-    add_executable(tst_terminalview tst_terminalview.cpp
-        ${CMAKE_SOURCE_DIR}/src/terminal/terminalview.cpp
-        ${CMAKE_SOURCE_DIR}/src/terminal/terminalview.h
-    )
+    add_executable(tst_terminalview tst_terminalview.cpp)
     target_include_directories(tst_terminalview PRIVATE ${CMAKE_SOURCE_DIR}/src)
-    target_link_libraries(tst_terminalview PRIVATE Qt6::Test Qt6::Quick Qt6::DBus ghostty-vt-static util)
+    target_link_libraries(tst_terminalview PRIVATE Qt6::Test hyprfm_terminal)
     add_test(NAME tst_terminalview COMMAND tst_terminalview)
     set_tests_properties(tst_terminalview PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()

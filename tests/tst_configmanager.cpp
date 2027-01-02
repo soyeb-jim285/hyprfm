@@ -13,6 +13,25 @@ class TestConfigManager : public QObject
     Q_OBJECT
 
 private slots:
+    void testPluginOverrides()
+    {
+        QTemporaryDir dir;
+        QFile file(dir.filePath("config.toml"));
+        ConfigManager config(file.fileName());
+        QVERIFY(config.savePluginPreference("", "minimal"));
+        QVERIFY(config.savePluginPreference("example", "enabled"));
+        QVERIFY(config.savePluginPreference("git", "disabled"));
+        QVERIFY(config.savePluginPreference("git", "enabled"));
+        QVERIFY(config.savePluginPreference("git", "auto"));
+        QVERIFY(!config.savePluginPreference("", "bad"));
+        QVERIFY(!config.savePluginPreference("git", "bad"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const auto saved = file.readAll();
+        QVERIFY(saved.contains("minimal"));
+        QVERIFY(saved.contains("example"));
+        QVERIFY(!saved.contains("'git'") && !saved.contains("\"git\""));
+    }
+
     void testPartialUpdatesPreservePluginState()
     {
         QTemporaryDir dir;

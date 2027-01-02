@@ -41,7 +41,6 @@
 #include "services/diskusageservice.h"
 #include "services/draghelper.h"
 #include "services/fileoperations.h"
-#include "services/gitstatusservice.h"
 #include "services/metadataextractor.h"
 #include "services/previewservice.h"
 #include "services/remoteaccessservice.h"
@@ -134,6 +133,10 @@ class TestMainWindow : public QObject
             engine.addImportPath(QStringLiteral(TEST_SOURCE_DIR "/src/qml"));
             QQmlContext *ctx = engine.rootContext();
             ctx->setContextProperty("config", config);
+            ctx->setContextProperty("pluginReport", QVariantMap{
+                {"profile", "standard"}, {"safeMode", false}, {"warnings", QStringList{}},
+                {"plugins", QVariantList{QVariantMap{{"id", "git"}, {"name", "Git status"},
+                    {"reason", "active"}, {"preference", "auto"}}}}});
             ctx->setContextProperty("theme", theme);
             ctx->setContextProperty("tabModel", tabModel);
             ctx->setContextProperty("bookmarks", bookmarks);
@@ -575,6 +578,20 @@ private slots:
     // error anywhere, which is exactly how the light/dark theme pickers
     // shipped blank.
     // #60: Settings has an About page with the running version.
+    void testPluginSettings()
+    {
+        App app;
+        QVERIFY(app.load());
+        QVERIFY(QMetaObject::invokeMethod(app.window, "openSettingsPanel"));
+        auto *panel = app.window->findChild<QQuickWindow *>("settingsPanel");
+        QVERIFY(panel);
+        QVERIFY(QMetaObject::invokeMethod(panel, "showSection", Q_ARG(QVariant, 5)));
+        QTRY_VERIFY(App::findText(panel->contentItem(), "Git status (active)"));
+        QVERIFY(QMetaObject::invokeMethod(panel, "changePlugin",
+            Q_ARG(QVariant, QString("git")), Q_ARG(QVariant, QString("disabled"))));
+        QVERIFY(panel->property("pluginMessage").toString().startsWith("Saved."));
+    }
+
     void testSettingsAboutShowsVersion()
     {
         QCoreApplication::setApplicationVersion(QStringLiteral("v9.9.9-test"));

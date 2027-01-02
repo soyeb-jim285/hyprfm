@@ -79,8 +79,8 @@ QVariantMap buildFeatureHint(const QString &library)
 
 } // namespace
 
-DependencyChecker::DependencyChecker(QObject *parent)
-    : QObject(parent)
+DependencyChecker::DependencyChecker(QObject *parent, bool gitEnabled)
+    : QObject(parent), m_gitEnabled(gitEnabled)
 {
     detectDistro();
     populate();
@@ -312,14 +312,16 @@ void DependencyChecker::populate()
         })
     });
 
-    m_deps.append({
-        QStringLiteral("git"),
-        QStringLiteral("git"),
-        QStringLiteral("Show git status badges on files and folders."),
-        Kind::Tool, false, hasExecutable(QStringLiteral("git")),
-        {QStringLiteral("git")},
-        buildHints(QStringLiteral("git"))
-    });
+    if (m_gitEnabled) {
+        m_deps.append({
+            QStringLiteral("git"),
+            QStringLiteral("git"),
+            QStringLiteral("Show git status badges on files and folders."),
+            Kind::Tool, false, hasExecutable(QStringLiteral("git")),
+            {QStringLiteral("git")},
+            buildHints(QStringLiteral("git"))
+        });
+    }
 
     // ntfs-3g: the mount itself runs on the host via UDisks2, so we must
     // check the host's filesystem when running under Flatpak — `which`

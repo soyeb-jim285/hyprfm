@@ -1328,6 +1328,42 @@ QString ConfigManager::customActionShortcutProblems() const
         .arg(problems.join(QStringLiteral("; ")));
 }
 
+bool ConfigManager::savePluginPreference(const QString &id, const QString &value)
+{
+    toml::table doc;
+    if (!readForUpdate(m_configPath, doc))
+        return false;
+    doc.insert("plugins", toml::table{});
+    auto *plugins = doc["plugins"].as_table();
+    if (!plugins)
+        return false;
+    if (id.isEmpty()) {
+        if (value != "minimal" && value != "standard" && value != "full")
+            return false;
+        plugins->insert_or_assign("profile", value.toStdString());
+    } else {
+        if (value != "auto" && value != "enabled" && value != "disabled")
+            return false;
+        for (const auto *key : {"enabled", "disabled"}) {
+            plugins->insert(key, toml::array{});
+            auto *ids = (*plugins)[key].as_array();
+            if (!ids)
+                return false;
+            for (auto it = ids->begin(); it != ids->end();) {
+                if (!it->is_string())
+                    return false;
+                if (it->value<std::string>() == id.toStdString())
+                    it = ids->erase(it);
+                else
+                    ++it;
+            }
+            if (value == key)
+                ids->push_back(id.toStdString());
+        }
+    }
+    return writeConfigDocument(m_configPath, doc);
+}
+
 void ConfigManager::saveSettings(const QVariantMap &settings)
 {
     toml::table config;

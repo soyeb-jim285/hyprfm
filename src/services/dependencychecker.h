@@ -39,7 +39,7 @@ public:
         QVariantMap installHints;// distroId → install command (plus "generic")
     };
 
-    explicit DependencyChecker(QObject *parent = nullptr);
+    explicit DependencyChecker(QObject *parent = nullptr, bool gitEnabled = true);
 
     QVariantList dependencies() const;
     QVariantList missingDependencies() const;
@@ -69,6 +69,7 @@ private:
     QVariantMap toVariant(const Dependency &dep) const;
 
     QList<Dependency> m_deps;
+    bool m_gitEnabled;
     QString m_distroId;
     QString m_distroName;
 };

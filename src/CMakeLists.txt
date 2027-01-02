@@ -26,7 +26,8 @@ set(HYPRFM_SOURCES
     services/rcloneservice.cpp
     services/runtimefeaturesservice.cpp
     services/dependencychecker.cpp
-    services/gitstatusservice.cpp
+    plugins/filestatusprovider.h
+    plugins/pluginregistry.cpp
     services/sessionstate.cpp
     services/metadataextractor.cpp
     providers/thumbnailprovider.cpp
@@ -35,13 +36,24 @@ set(HYPRFM_SOURCES
 
 qt_add_executable(hyprfm ${HYPRFM_SOURCES})
 
+set(builtins "")
+foreach(id IN ITEMS git terminal)
+    string(TOUPPER "${id}" option_name)
+    list(APPEND builtin_manifests "${PROJECT_SOURCE_DIR}/plugins/${id}/plugin.json")
+    if(HYPRFM_${option_name})
+        add_subdirectory("${PROJECT_SOURCE_DIR}/plugins/${id}" "plugins/${id}")
+        target_link_libraries(hyprfm PRIVATE hyprfm_${id})
+        list(APPEND builtins "${id}")
+    endif()
+endforeach()
+list(JOIN builtins "," builtin_ids)
+target_compile_definitions(hyprfm PRIVATE HYPRFM_BUILTINS="${builtin_ids}")
+qt_add_resources(hyprfm "plugin_manifests" PREFIX "/" BASE "${PROJECT_SOURCE_DIR}" FILES ${builtin_manifests})
+set_source_files_properties(plugins/pluginregistry.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+
 if(HYPRFM_TERMINAL)
-    target_sources(hyprfm PRIVATE terminal/terminalview.cpp terminal/terminalview.h)
-    target_link_libraries(hyprfm PRIVATE ghostty-vt-static util)
-    target_compile_definitions(hyprfm PRIVATE HYPRFM_TERMINAL)
-    # It undefines Qt's emit macro (Ghostty has an `emit` field); a unity
-    # batch would carry that into the next file.
-    set_source_files_properties(terminal/terminalview.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+    set(terminal_panel "${PROJECT_SOURCE_DIR}/plugins/terminal/TerminalPanel.qml")
+    set_source_files_properties("${terminal_panel}" PROPERTIES QT_RESOURCE_ALIAS qml/components/TerminalPanel.qml)
 endif()
 
 option(HYPRFM_ENABLE_PCH "Enable precompiled headers (faster builds)" ON)
@@ -198,7 +210,9 @@ list(APPEND hyprfm_qml_module_args
 )
 
 if(HYPRFM_TERMINAL)
-    list(APPEND hyprfm_qml_module_args qml/components/TerminalPanel.qml)
+    list(APPEND hyprfm_qml_module_args "${terminal_panel}")
+else()
+    file(REMOVE "${CMAKE_CURRENT_BINARY_DIR}/HyprFM/qml/components/TerminalPanel.qml")
 endif()
 
 qt_add_qml_module(hyprfm ${hyprfm_qml_module_args})

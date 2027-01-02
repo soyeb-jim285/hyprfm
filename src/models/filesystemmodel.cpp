@@ -5,7 +5,7 @@
 #include <cstring>
 #include <sys/stat.h>
 #include "services/cloudmounts.h"
-#include "services/gitstatusservice.h"
+#include "plugins/filestatusprovider.h"
 #include "services/xdgtrash.h"
 #include <QFile>
 #include <QLocale>
@@ -714,17 +714,18 @@ FileSystemModel::~FileSystemModel()
     cancelLocalReload();
 }
 
-void FileSystemModel::setGitStatusService(GitStatusService *service)
+void FileSystemModel::setStatusProvider(FileStatusProvider *service)
 {
-    if (m_gitService)
-        disconnect(m_gitService, nullptr, this, nullptr);
-    m_gitService = service;
-    if (m_gitService) {
-        connect(m_gitService, &GitStatusService::statusChanged, this, [this]() {
+    if (m_statusProvider)
+        disconnect(m_statusProvider, nullptr, this, nullptr);
+    m_statusProvider = service;
+    if (m_statusProvider) {
+        connect(m_statusProvider, &QObject::destroyed, this, [this] { m_statusProvider = nullptr; });
+        connect(m_statusProvider, &FileStatusProvider::statusChanged, this, [this]() {
             if (rowCount() > 0)
                 emit dataChanged(index(0), index(rowCount() - 1), {GitStatusRole, GitStatusIconRole});
         });
-        m_gitService->setRootPath(m_rootPath);
+        m_statusProvider->setRootPath(m_rootPath);
     }
 }
 
@@ -904,11 +905,11 @@ QVariant FileSystemModel::data(const QModelIndex &index, int role) const
         ensurePopulated(entry);
         return detailsOf(entry).hasPdfPreview;
     case GitStatusRole:
-        return m_gitService ? m_gitService->statusForPath(entryPath(entry)) : QString();
+        return m_statusProvider ? m_statusProvider->statusForPath(entryPath(entry)) : QString();
     case GitStatusIconRole: {
-        if (!m_gitService)
+        if (!m_statusProvider)
             return QString();
-        const QString st = m_gitService->statusForPath(entryPath(entry));
+        const QString st = m_statusProvider->statusForPath(entryPath(entry));
         if (st == "modified")   return QStringLiteral("git-modified");
         if (st == "staged")     return QStringLiteral("git-staged");
         if (st == "untracked")  return QStringLiteral("git-untracked");
@@ -1039,8 +1040,8 @@ void FileSystemModel::setRootPath(const QString &path)
         m_watcher.addPath(m_rootPath);
 
     reload();
-    if (m_gitService)
-        m_gitService->setRootPath(m_rootPath);
+    if (m_statusProvider)
+        m_statusProvider->setRootPath(m_rootPath);
     emit rootPathChanged();
 }
 

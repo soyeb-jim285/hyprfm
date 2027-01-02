@@ -19,7 +19,7 @@
 #include <QStyleHints>
 #include <QTemporaryDir>
 
-#include "terminal/terminalview.h"
+#include "terminalview.h"
 
 // The built-in terminal against a real /bin/sh in a pty (not the user's
 // shell, whose startup files would make timing and output unpredictable).
@@ -362,7 +362,9 @@ private slots:
         view.setSize(QSizeF(1600, 240));
         view.setBackground(Qt::black);
         view.start();
-        view.sendText(QStringLiteral("clear; printf '\\033[31m%s\\033[0m' \"$(printf '=%.0s' $(seq 100))\"; sleep 5\n"));
+        // Use a known RGB value regardless of the desktop's ANSI palette.
+        view.sendText(QStringLiteral("printf '\\033[2J\\033[H\\033[38;2;255;0;0m%s\\033[0m' '%1'; sleep 5\n")
+                      .arg(QString(100, '=')));
         const QFontMetricsF metrics(view.font());
         const qreal cell = qCeil(metrics.horizontalAdvance(QLatin1Char('M')));
         int rightmost = -1;

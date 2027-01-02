@@ -16,7 +16,7 @@
 #include <limits>
 #include <memory>
 
-class GitStatusService;
+class FileStatusProvider;
 
 class FileSystemModel : public QAbstractListModel
 {
@@ -108,7 +108,7 @@ public:
     // non-blocking QtConcurrent path.
     void setSynchronousReload(bool on) { m_synchronousReload = on; }
 
-    void setGitStatusService(GitStatusService *service);
+    void setStatusProvider(FileStatusProvider *service);
 
     qint64 diskFree() const;
     qint64 diskTotal() const;
@@ -233,7 +233,7 @@ private:
     QList<QVariantMap> m_trashEntries;
     int m_fileCount = 0;
     int m_folderCount = 0;
-    GitStatusService *m_gitService = nullptr;
+    FileStatusProvider *m_statusProvider = nullptr;
     QProcess *m_remoteReloadProcess = nullptr;
     int m_remoteReloadGeneration = 0;
     QFutureWatcher<LocalReloadResult> *m_localReloadWatcher = nullptr;

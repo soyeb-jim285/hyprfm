@@ -16,7 +16,9 @@
 #include <QUuid>
 #include "models/filesystemmodel.h"
 #include "services/xdgtrash.h"
-#include "services/gitstatusservice.h"
+#ifdef HYPRFM_GIT
+#include "gitstatusservice.h"
+#endif
 #include "testdir.h"
 
 class TestFileSystemModel : public QObject
@@ -125,6 +127,7 @@ private slots:
         QCOMPARE(model.showHidden(), false);
     }
 
+#ifdef HYPRFM_GIT
     void testGitStatusDisablesRepositoryFsmonitor()
     {
         if (QStandardPaths::findExecutable("git").isEmpty())
@@ -195,6 +198,7 @@ private slots:
                  old.toSecsSinceEpoch());
     }
 
+#endif
     // 2. homePath()
     void testHomePath()
     {

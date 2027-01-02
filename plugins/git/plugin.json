@@ -1,0 +1,9 @@
+{
+    "id": "git",
+    "name": "Git status",
+    "api": 1,
+    "standard": true,
+    "scope": "pane",
+    "provides": ["file-status"],
+    "requires": []
+}
