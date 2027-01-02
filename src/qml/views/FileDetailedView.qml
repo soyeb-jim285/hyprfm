@@ -1011,8 +1011,10 @@ FocusScope {
                             anchors.verticalCenter: parent.verticalCenter
 
                             readonly property bool hasThumbnail: !fileOps.isRemotePath(detRow.filePath) && !fileOps.isSlowPath(detRow.filePath)
-                                && (detRow.isDir || detRow.hasImagePreview || detRow.hasVideoPreview
-                                    || detRow.hasPdfPreview)
+                                && (detRow.hasPdfPreview
+                                    ? typeof activePluginIds === "undefined" || activePluginIds.indexOf("preview-pdf") >= 0
+                                    : (typeof activePluginIds === "undefined" || activePluginIds.indexOf("thumbnails") >= 0)
+                                      && (detRow.isDir || detRow.hasImagePreview || detRow.hasVideoPreview))
 
                             Image {
                                 anchors.fill: parent

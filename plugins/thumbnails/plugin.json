@@ -1,0 +1,4 @@
+{
+    "id": "thumbnails", "name": "Image, video and folder thumbnails", "api": 1,
+    "scope": "process", "standard": true, "requires": [], "provides": ["image://thumbnail"]
+}

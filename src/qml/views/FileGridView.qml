@@ -541,8 +541,10 @@ GridView {
         }
 
         readonly property bool hasThumbnail: !fileOps.isRemotePath(delegateItem.filePath) && !fileOps.isSlowPath(delegateItem.filePath)
-            && (delegateItem.isDir || delegateItem.hasImagePreview || delegateItem.hasVideoPreview
-                || delegateItem.hasPdfPreview)
+            && (delegateItem.hasPdfPreview
+                ? typeof activePluginIds === "undefined" || activePluginIds.indexOf("preview-pdf") >= 0
+                : (typeof activePluginIds === "undefined" || activePluginIds.indexOf("thumbnails") >= 0)
+                  && (delegateItem.isDir || delegateItem.hasImagePreview || delegateItem.hasVideoPreview))
 
         Image {
             id: thumbImg

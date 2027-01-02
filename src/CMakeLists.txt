@@ -22,8 +22,6 @@ set(HYPRFM_SOURCES
     plugins/filestatusprovider.h
     plugins/pluginregistry.cpp
     services/sessionstate.cpp
-    providers/thumbnailprovider.cpp
-    providers/pdfpreviewprovider.cpp
 )
 
 qt_add_executable(hyprfm ${HYPRFM_SOURCES})
@@ -45,7 +43,7 @@ list(JOIN builtins "," builtin_ids)
 set_property(TARGET hyprfm PROPERTY HYPRFM_COMPILED_PLUGINS "${builtins}")
 target_compile_definitions(hyprfm PRIVATE HYPRFM_BUILTINS="${builtin_ids}")
 qt_add_resources(hyprfm "plugin_manifests" PREFIX "/" BASE "${PROJECT_SOURCE_DIR}" FILES ${builtin_manifests})
-set_source_files_properties(plugins/pluginregistry.cpp providers/thumbnailprovider.cpp
+set_source_files_properties(plugins/pluginregistry.cpp
     PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 
 if(HYPRFM_TERMINAL)
@@ -127,9 +125,7 @@ list(APPEND hyprfm_qml_module_args
         qml/components/ArchivePasswordDialog.qml
         qml/components/ConfirmDialog.qml
         qml/components/QuillThemeBinding.qml
-        qml/components/PreviewLoader.qml
         qml/components/FileDropArea.qml
-        qml/components/CsvTable.qml
         qml/components/Toast.qml
         qml/components/RubberBand.qml
         qml/icons/IconCheck.qml
@@ -216,6 +212,12 @@ macro(optional_qml option_name)
 endmacro()
 optional_qml(HYPRFM_BULK_RENAME qml/components/BulkRenameDialog.qml)
 optional_qml(HYPRFM_QUICK_PREVIEW qml/components/QuickPreview.qml)
+if(HYPRFM_QUICK_PREVIEW OR HYPRFM_VIEW_MILLER)
+    set(hyprfm_preview_widgets ON)
+else()
+    set(hyprfm_preview_widgets OFF)
+endif()
+optional_qml(hyprfm_preview_widgets qml/components/PreviewLoader.qml qml/components/CsvTable.qml)
 optional_qml(HYPRFM_REMOTE qml/components/RemoteConnectDialog.qml)
 optional_qml(HYPRFM_SEARCH qml/components/SearchBar.qml qml/components/FilterPanel.qml)
 optional_qml(HYPRFM_VIEW_DETAILED qml/views/FileDetailedView.qml qml/views/DetailedPane.qml)

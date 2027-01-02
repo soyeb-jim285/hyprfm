@@ -56,6 +56,15 @@ private:
     }
 
 private slots:
+    void testDisabledPdfNeverStagesContent()
+    {
+        PreviewService service(nullptr, false);
+        QVERIFY(!service.pdfPreviewAvailable());
+        auto result = service.loadPdfPreview("trash:///missing.pdf");
+        QCOMPARE(result.value("localPath").toString(), QString());
+        QCOMPARE(result.value("error").toString(), QString("PDF previews are disabled"));
+    }
+
     void testLoadTextPreview()
     {
         QTemporaryDir dir;

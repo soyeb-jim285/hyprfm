@@ -587,9 +587,10 @@ QByteArray markdownToHtml(const QByteArray &markdown, QString *error)
 
 }
 
-PreviewService::PreviewService(QObject *parent)
+PreviewService::PreviewService(QObject *parent, bool pdfEnabled)
     : QObject(parent)
     , m_pool(new QThreadPool(this))
+    , m_pdfEnabled(pdfEnabled)
 {
     // Two threads: one preview is in flight at a time, but a request that
     // hits loadArchivePreview's 10 s timeout must not delay the next one.
@@ -680,7 +681,7 @@ QVariantMap PreviewService::buildPreview(const QString &path, const QString &kin
 
 bool PreviewService::pdfPreviewAvailable() const
 {
-    return !QStandardPaths::findExecutable(QStringLiteral("pdftoppm")).isEmpty()
+    return m_pdfEnabled && !QStandardPaths::findExecutable(QStringLiteral("pdftoppm")).isEmpty()
         && !QStandardPaths::findExecutable(QStringLiteral("pdfinfo")).isEmpty();
 }
 
@@ -988,6 +989,10 @@ QVariantMap PreviewService::loadPdfPreview(const QString &path) const
     result["localPath"] = QString();
     result["pageCount"] = 0;
     result["error"] = QString();
+    if (!m_pdfEnabled) {
+        result["error"] = QStringLiteral("PDF previews are disabled");
+        return result;
+    }
 
     const QString localPath = localPreviewPath(path);
     if (localPath.isEmpty()) {

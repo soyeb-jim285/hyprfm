@@ -855,6 +855,7 @@ FocusScope {
                             anchors.verticalCenter: parent.verticalCenter
 
                             readonly property bool hasThumbnail: !fileOps.isRemotePath(currentDelegate.filePath) && !fileOps.isSlowPath(currentDelegate.filePath)
+                                && (typeof activePluginIds === "undefined" || activePluginIds.indexOf("thumbnails") >= 0)
                                 && (currentDelegate.isDir || currentDelegate.hasImagePreview || currentDelegate.hasVideoPreview)
 
                             Image {
@@ -1267,9 +1268,10 @@ FocusScope {
             readonly property bool isAudio: !isRemoteUri && !previewIsDir && (_mime.startsWith("audio/") || false)
             readonly property bool isPdf: !isRemoteUri && !previewIsDir && _mime === "application/pdf"
             readonly property bool pdfPreviewAvailable: previewService.pdfPreviewAvailable
-            readonly property bool videoPreviewAvailable: runtimeFeatures.ffmpegAvailable
+            readonly property bool thumbnailsEnabled: typeof activePluginIds === "undefined" || activePluginIds.indexOf("thumbnails") >= 0
+            readonly property bool videoPreviewAvailable: thumbnailsEnabled && runtimeFeatures.ffmpegAvailable
             readonly property bool textHighlightAvailable: runtimeFeatures.batAvailable
-            readonly property bool hasVisualPreview: isImage || (isVideo && videoPreviewAvailable)
+            readonly property bool hasVisualPreview: (isImage && (thumbnailsEnabled || (!isTrashUri && !isSvg))) || (isVideo && videoPreviewAvailable)
             readonly property string visualSource: {
                 if (!hasVisualPreview || previewFilePath === "") return ""
                 if (isVideo || isTrashUri || isSvg) return "image://thumbnail/" + encodeURIComponent(previewFilePath)
@@ -2039,9 +2041,12 @@ FocusScope {
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: 220
-                            text: previewColumn.isVideo && !previewColumn.videoPreviewAvailable
-                                ? runtimeFeatures.installHint("videoPreview")
-                                : "Open Quick Preview for a larger preview surface."
+                            text: previewColumn.isImage && !previewColumn.hasVisualPreview
+                                ? "Thumbnails are disabled"
+                                : previewColumn.isVideo && !previewColumn.videoPreviewAvailable
+                                ? (previewColumn.thumbnailsEnabled ? runtimeFeatures.installHint("videoPreview") : "Thumbnails are disabled")
+                                : (typeof activePluginIds === "undefined" || activePluginIds.indexOf("quick-preview") >= 0)
+                                  ? "Open Quick Preview for a larger preview surface." : "Open externally to view this file."
                             color: Theme.subtext
                             font.pointSize: Theme.fontSmall
                             wrapMode: Text.WrapAtWordBoundaryOrAnywhere

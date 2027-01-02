@@ -185,7 +185,8 @@ Item {
     }
 
     readonly property bool pdfPreviewAvailable: previewService.pdfPreviewAvailable
-    readonly property bool videoPreviewAvailable: runtimeFeatures.ffmpegAvailable
+    readonly property bool thumbnailsEnabled: typeof activePluginIds === "undefined" || activePluginIds.indexOf("thumbnails") >= 0
+    readonly property bool videoPreviewAvailable: thumbnailsEnabled && runtimeFeatures.ffmpegAvailable
     readonly property bool textHighlightAvailable: runtimeFeatures.batAvailable
     readonly property string pdfImageSource: {
         if (!isPdf || !pdfPreview.localPath || pdfPreview.error !== "")
@@ -198,7 +199,7 @@ Item {
             return ""
         return "Page " + (pdfPageIndex + 1) + " of " + pdfPreview.pageCount
     }
-    readonly property bool hasVisualPreview: isImage || (isVideo && videoPreviewAvailable)
+    readonly property bool hasVisualPreview: (isImage && (thumbnailsEnabled || (!isTrashUri && !isSvg))) || (isVideo && videoPreviewAvailable)
     readonly property string visualSource: {
         if (!hasVisualPreview || filePath === "")
             return ""
@@ -1215,8 +1216,10 @@ Item {
 
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                text: root.isVideo && !root.videoPreviewAvailable
-                                    ? runtimeFeatures.installHint("videoPreview")
+                                text: root.isImage && !root.hasVisualPreview
+                                    ? "Thumbnails are disabled"
+                                    : root.isVideo && !root.videoPreviewAvailable
+                                    ? (root.thumbnailsEnabled ? runtimeFeatures.installHint("videoPreview") : "Thumbnails are disabled")
                                     : "Press Enter to open externally"
                                 color: Theme.subtext
                                 font.pointSize: Theme.fontSmall

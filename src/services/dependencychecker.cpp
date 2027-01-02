@@ -215,7 +215,8 @@ void DependencyChecker::populate()
         });
     }
 
-    m_deps.append({
+    if (m_plugins.contains("thumbnails"))
+        m_deps.append({
         QStringLiteral("ffmpeg"),
         QStringLiteral("FFmpeg"),
         QStringLiteral("Generate video thumbnails in grid and list views."),
@@ -502,14 +503,17 @@ void DependencyChecker::populatePreviewTools()
     // These used to be compile-time features linked against poppler-qt6,
     // libexif, taglib, and libavformat. They're now CLI tools so installing
     // the package picks them up at runtime — no rebuild needed.
-    m_deps.append({
+    const bool renderPdf = m_plugins.contains("preview-pdf");
+    if (renderPdf || m_plugins.contains("metadata"))
+        m_deps.append({
         QStringLiteral("poppler-utils"),
-        QStringLiteral("PDF preview (poppler-utils)"),
-        QStringLiteral("Render PDF thumbnails and the PDF quick-preview panel."),
+        renderPdf ? QStringLiteral("PDF preview (poppler-utils)") : QStringLiteral("PDF metadata"),
+        renderPdf ? QStringLiteral("Render PDF thumbnails and the PDF quick-preview panel.")
+                  : QStringLiteral("Read PDF document properties."),
         Kind::Tool, false,
-        hasExecutable(QStringLiteral("pdftoppm"))
+        (!renderPdf || hasExecutable(QStringLiteral("pdftoppm")))
             && hasExecutable(QStringLiteral("pdfinfo")),
-        {QStringLiteral("pdftoppm"), QStringLiteral("pdfinfo")},
+        renderPdf ? QStringList{"pdftoppm", "pdfinfo"} : QStringList{"pdfinfo"},
         buildHints(QStringLiteral("poppler"), {
             {QStringLiteral("debian"),    QStringLiteral("poppler-utils")},
             {QStringLiteral("ubuntu"),    QStringLiteral("poppler-utils")},

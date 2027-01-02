@@ -956,7 +956,7 @@ int main(int argc, char *argv[])
     ClipboardManager *clipboard = new ClipboardManager(&app);
     // DragHelper created after IconProvider below
 
-    PreviewService *previewService = new PreviewService(&app);
+    PreviewService *previewService = new PreviewService(&app, plugins.enabled("preview-pdf"));
     QObject *metadataExtractor = nullptr;
     QObject *diskUsageService = nullptr;
 #ifdef HYPRFM_DISK_USAGE
@@ -1043,9 +1043,15 @@ int main(int argc, char *argv[])
 
     // Register image providers (keep pointer to IconProvider for DragHelper)
     auto *iconProvider = new IconProvider(config->iconTheme());
-    engine.addImageProvider("thumbnail", new ThumbnailProvider);
+#ifdef HYPRFM_THUMBNAILS
+    if (plugins.enabled("thumbnails"))
+        engine.addImageProvider("thumbnail", new ThumbnailProvider);
+#endif
     engine.addImageProvider("icon", iconProvider);
-    engine.addImageProvider("pdfpreview", new PdfPreviewProvider);
+#ifdef HYPRFM_PREVIEW_PDF
+    if (plugins.enabled("preview-pdf"))
+        engine.addImageProvider("pdfpreview", new PdfPreviewProvider);
+#endif
 
     DragHelper *dragHelper = new DragHelper(iconProvider, &app);
 

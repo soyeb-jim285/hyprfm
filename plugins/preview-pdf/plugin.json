@@ -1,0 +1,4 @@
+{
+    "id": "preview-pdf", "name": "PDF previews", "api": 1,
+    "scope": "process", "standard": true, "requires": [], "provides": ["image://pdfpreview"]
+}
