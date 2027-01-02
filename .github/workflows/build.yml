@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - feature/plugin-architecture
     tags:
       - 'v*'
   # Build and test pull requests too. Everything that publishes -- AppImage,
@@ -226,6 +227,12 @@ jobs:
         # archive test skips and the suite goes green having run none.
         run: |
           dbus-run-session -- ctest --test-dir build --output-on-failure --parallel 4 --timeout 300
+
+      - name: Check plugin boundaries and staged profile changes
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/feature/plugin-architecture'
+        run: |
+          python3 scripts/audit-architecture.py --check
+          python3 tests/tst_plugin_builds.py
 
       - name: Install into AppDir
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
