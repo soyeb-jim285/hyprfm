@@ -25,7 +25,7 @@ Rectangle {
     // Index of the bookmark being renamed inline, -1 when none.
     property int renamingBookmarkIndex: -1
     function startBookmarkRename(index) {
-        if (index >= 0 && index < bookmarks.count)
+        if (bookmarks && index >= 0 && index < bookmarks.count)
             renamingBookmarkIndex = index
     }
     signal sidebarContextMenuRequested(var item, point position)
@@ -253,7 +253,7 @@ Rectangle {
         // Separator between quick access and bookmarks
         Rectangle {
             objectName: "quickAccessSeparator"
-            visible: quickAccessColumn.implicitHeight > 0
+            visible: quickAccessColumn.implicitHeight > 0 && (!!bookmarks || devicesRepeater.count > 0)
             Layout.fillWidth: true
             Layout.leftMargin: Theme.spacing
             Layout.rightMargin: Theme.spacing
@@ -352,6 +352,7 @@ Rectangle {
         }
 
         Item {
+            visible: !!bookmarks
             Layout.fillWidth: true
             Layout.preferredHeight: 25
             Text {
@@ -368,6 +369,8 @@ Rectangle {
         // Bookmarks section — drag folders to add, drag items to reorder
         Item {
             id: bookmarksSection
+            visible: !!bookmarks
+            enabled: visible
             Layout.fillWidth: true
             implicitHeight: Math.max(bookmarksList.height, root.activeSplitVisible ? rowHeight : 0)
 
@@ -600,7 +603,7 @@ Rectangle {
 
             Text {
                 objectName: "emptyBookmarksHint"
-                visible: bookmarks.count === 0 && root.activeSplitVisible
+                visible: !!bookmarks && bookmarks.count === 0 && root.activeSplitVisible
                 anchors.centerIn: parent
                 text: "Drop here to save"
                 color: Theme.muted
@@ -776,7 +779,7 @@ Rectangle {
 
         // Separator between bookmarks and devices
         Rectangle {
-            visible: bookmarks.count > 0 && devicesRepeater.count > 0
+            visible: !!bookmarks && bookmarks.count > 0 && devicesRepeater.count > 0
             Layout.fillWidth: true
             Layout.leftMargin: Theme.spacing
             Layout.rightMargin: Theme.spacing

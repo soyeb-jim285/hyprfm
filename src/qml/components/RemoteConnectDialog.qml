@@ -69,7 +69,7 @@ Q.Dialog {
                 return
             }
 
-            if (addBookmarkToggle.checked)
+            if (bookmarks && addBookmarkToggle.checked)
                 bookmarks.addBookmark(uri)
             root.connected(uri)
             root.accept()
@@ -356,6 +356,7 @@ Q.Dialog {
 
     Q.Toggle {
         id: addBookmarkToggle
+        visible: !!bookmarks
         label: "Add to bookmarks after connecting"
         checked: true
     }

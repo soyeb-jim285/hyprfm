@@ -109,6 +109,25 @@ private slots:
         QCOMPARE(file.readAll(), broken);
     }
 
+    void testDisabledBookmarksSurvivePreferenceChanges()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("config.toml");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("[bookmarks]\npaths = ['~/Projects']\n"
+                   "[saved_splits]\nsplits = [{ name = 'Work', primary_path = '~/Code', "
+                   "secondary_path = '~/Docs', orientation = 'horizontal' }]\n");
+        file.close();
+        ConfigManager disabled(path, nullptr, {}, true, false);
+        QVERIFY(disabled.savePluginPreference("bookmarks", "disabled"));
+        QVERIFY(disabled.savePluginPreference("bookmarks", "enabled"));
+        ConfigManager restored(path);
+        QCOMPARE(restored.bookmarks(), QStringList{"~/Projects"});
+        QCOMPARE(restored.savedSplits().size(), 1);
+        QCOMPARE(restored.savedSplits().first().toMap().value("name").toString(), QString("Work"));
+    }
+
     void testLegacySplitKeysArePreserved()
     {
         QTemporaryDir dir;

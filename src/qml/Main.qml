@@ -327,7 +327,7 @@ ApplicationWindow {
     readonly property bool activeSplitUnsaved: {
         var tab = tabModel.activeTab
         root.bookmarksRevision
-        if (!tab || !tab.splitViewEnabled || tab.currentPath === tab.secondaryCurrentPath)
+        if (!bookmarks || !tab || !tab.splitViewEnabled || tab.currentPath === tab.secondaryCurrentPath)
             return false
         return !bookmarks.containsSplit(tab.currentPath, tab.secondaryCurrentPath,
                                         root.isSplitHorizontal ? "horizontal" : "vertical")
@@ -1065,7 +1065,7 @@ ApplicationWindow {
     }
 
     function saveSplitPaths(primaryPath, secondaryPath, orientation, index) {
-        if (!primaryPath || !secondaryPath)
+        if (!bookmarks || !primaryPath || !secondaryPath)
             return
         var orient = orientation || (root.isSplitHorizontal ? "horizontal" : "vertical")
         if (bookmarks.addSplitBookmark(primaryPath, secondaryPath, orient, "", index === undefined ? -1 : index))

@@ -245,11 +245,12 @@ QMap<QString, QString> ConfigManager::s_defaultShortcuts = {
 };
 
 ConfigManager::ConfigManager(const QString &configPath, QObject *parent, const QStringList &themesDirs,
-                             bool desktopDark)
+                             bool desktopDark, bool bookmarksEnabled)
     : QObject(parent)
     , m_configPath(configPath)
     , m_themesDirs(themesDirs)
     , m_desktopDark(desktopDark)
+    , m_bookmarksEnabled(bookmarksEnabled)
 {
     setDefaults();
     seedDocumentedConfig();
@@ -419,7 +420,7 @@ void ConfigManager::setDefaults()
     m_hiddenQuickAccess.clear();
     setListColumnsNormalized({}, {});
     setMillerFractionsClamped(0.2, 0.5);
-    m_bookmarks = defaultBookmarkPaths();
+    m_bookmarks = m_bookmarksEnabled ? defaultBookmarkPaths() : QStringList{};
     m_bookmarkNames.clear();
     m_radiusSmall = 4;
     m_radiusMedium = 8;

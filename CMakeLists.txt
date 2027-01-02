@@ -45,7 +45,7 @@ if(HYPRFM_WORKERS)
     endif()
 endif()
 set(hyprfm_plugins git disk-usage metadata terminal bulk-rename view-detailed view-miller
-    quick-preview recents devices cloud remote search thumbnails preview-pdf archive sidebar
+    quick-preview recents devices cloud remote search thumbnails preview-pdf archive sidebar bookmarks
     preview-text preview-markdown preview-code preview-table preview-font preview-image)
 foreach(id IN LISTS hyprfm_plugins)
     if(NOT id STREQUAL "terminal")

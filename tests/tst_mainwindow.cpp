@@ -73,6 +73,7 @@ class TestMainWindow : public QObject
         QTemporaryDir home;
         QTemporaryDir moduleDir;
         bool omitServices = false;
+        bool sidebarOnly = false;
         QObject owner;
         QQmlApplicationEngine engine; // destroy QML before its context services
         TabListModel *tabModel = nullptr;
@@ -149,7 +150,7 @@ class TestMainWindow : public QObject
             QQmlContext *ctx = engine.rootContext();
             if (omitServices) {
                 ctx->setContextProperty("availableViews", QStringList{"grid"});
-                ctx->setContextProperty("activePluginIds", QStringList{});
+                ctx->setContextProperty("activePluginIds", sidebarOnly ? QStringList{"sidebar"} : QStringList{});
             }
             ctx->setContextProperty("config", config);
             ctx->setContextProperty("pluginReport", QVariantMap{
@@ -158,7 +159,7 @@ class TestMainWindow : public QObject
                     {"reason", "active"}, {"preference", "auto"}}}}});
             ctx->setContextProperty("theme", theme);
             ctx->setContextProperty("tabModel", tabModel);
-            ctx->setContextProperty("bookmarks", bookmarks);
+            ctx->setContextProperty("bookmarks", omitServices ? nullptr : bookmarks);
             ctx->setContextProperty("fileOps", fileOps);
             ctx->setContextProperty("undoManager", undoManager);
             ctx->setContextProperty("clipboard", clipboard);
@@ -630,6 +631,21 @@ private slots:
         QTRY_COMPARE(grid->property("count").toInt(), 1);
         QVERIFY(QMetaObject::invokeMethod(grid, "selectAll"));
         QTRY_VERIFY(app.window->property("currentSelectedSize").toString().startsWith("6"));
+    }
+
+    void testSidebarWithoutBookmarks()
+    {
+        App app;
+        app.omitServices = true;
+        app.sidebarOnly = true;
+        QVERIFY(app.load());
+        auto *sidebar = app.item("sidebarPanel");
+        QVERIFY(sidebar);
+        QVERIFY(!app.window->property("activeSplitUnsaved").toBool());
+        auto *separator = app.item("quickAccessSeparator");
+        auto *split = app.item("activeSplitRow");
+        QVERIFY(separator && !separator->isVisible());
+        QVERIFY(split && !split->isVisible());
     }
 
     void testPluginSettings()

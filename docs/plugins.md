@@ -32,7 +32,7 @@ explicit options fail configuration.
 | `terminal`, `git` | Ghostty terminal panel and per-pane Git status badges. External terminal launchers remain usable. |
 | `disk-usage`, `metadata` | Recursive size calculation and media metadata extraction. |
 | `quick-preview`, `preview-pdf`, `thumbnails` | Spacebar overlay, PDF renderer, and image, video and directory thumbnails. |
-| `sidebar`, `devices`, `recents` | Navigation panel, device list and recent-file history. Devices and Recents require the sidebar. |
+| `sidebar`, `devices`, `recents`, `bookmarks` | Quick Access, device list, recent-file history, and bookmarks including saved splits. Each section requires the sidebar. Ordinary split panes work independently. |
 | `remote`, `cloud` | Network connection dialog and automatic rclone mounts. |
 | `bulk-rename`, `search` | Multiple-item rename and recursive search. Single-item rename and folder filtering remain usable. |
 | `archive` | Compression, automatic extraction, archive listing and password prompts. |

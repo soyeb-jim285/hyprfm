@@ -12,7 +12,6 @@ set(HYPRFM_SOURCES
     services/draghelper.cpp
     models/tabmodel.cpp
     models/tablistmodel.cpp
-    models/bookmarkmodel.cpp
     models/filesystemmodel.cpp
     models/searchproxymodel.cpp
     services/undomanager.cpp
@@ -83,7 +82,6 @@ if(HYPRFM_ENABLE_UNITY_BUILD)
     # Exclude files with anonymous-namespace symbol collisions from unity batches
     # (multiple files define local helpers like isRemoteUri/parentLocation)
     set_source_files_properties(
-        models/bookmarkmodel.cpp
         models/tabmodel.cpp
         models/filesystemmodel.cpp
         services/fileoperations.cpp

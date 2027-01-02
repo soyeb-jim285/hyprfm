@@ -936,7 +936,8 @@ int main(int argc, char *argv[])
     const bool desktopDark = DesktopColorScheme::prefersDark();
 
     // Create backend instances
-    ConfigManager *config = new ConfigManager(configPath, &app, themeDirs, desktopDark);
+    ConfigManager *config = new ConfigManager(configPath, &app, themeDirs, desktopDark,
+                                              plugins.enabled("bookmarks"));
     mark("ConfigManager loaded");
     app.setFont(resolveUiFont(config->fontFamily()));
     new UiFontGuard(&app, [&]() { return resolveUiFont(config->fontFamily()); });
@@ -972,13 +973,21 @@ int main(int argc, char *argv[])
     }
 
     // ── Shared services: one per process, whatever the number of windows ──
-    BookmarkModel *bookmarks = new BookmarkModel(&app);
-    bookmarks->setBookmarks(config->bookmarks(), config->bookmarkNames(), config->savedSplits());
-
-    // Persist bookmark changes to config
-    QObject::connect(bookmarks, &BookmarkModel::bookmarksChanged, [=]() {
-        config->saveBookmarks(bookmarks->paths(), bookmarks->names(), bookmarks->savedSplits());
-    });
+    QObject *bookmarks = nullptr;
+#ifdef HYPRFM_BOOKMARKS
+    if (plugins.enabled("bookmarks")) {
+        auto *model = new BookmarkModel(&app);
+        const auto reload = [config, model]() {
+            model->setBookmarks(config->bookmarks(), config->bookmarkNames(), config->savedSplits());
+        };
+        reload();
+        QObject::connect(config, &ConfigManager::configChanged, model, reload);
+        QObject::connect(model, &BookmarkModel::bookmarksChanged, config, [config, model]() {
+            config->saveBookmarks(model->paths(), model->names(), model->savedSplits());
+        });
+        bookmarks = model;
+    }
+#endif
 
     FileOperations *fileOps = new FileOperations(&app, plugins.enabled("archive"));
     UndoManager *undoManager = new UndoManager(fileOps, &app);
@@ -1008,7 +1017,6 @@ int main(int argc, char *argv[])
     // Keep the live UI in sync with persisted config values.
     QObject::connect(config, &ConfigManager::configChanged, [=, &app, &resolveUiFont]() {
         theme->loadTheme(config->theme(), themeDirs);
-        bookmarks->setBookmarks(config->bookmarks(), config->bookmarkNames(), config->savedSplits());
         app.setFont(resolveUiFont(config->fontFamily()));
     });
 

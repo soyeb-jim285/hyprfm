@@ -1,0 +1,5 @@
+{
+    "id": "bookmarks", "name": "Bookmarks and saved splits", "api": 1,
+    "scope": "process", "standard": true, "requires": ["sidebar"],
+    "provides": ["bookmarks", "saved-splits"]
+}

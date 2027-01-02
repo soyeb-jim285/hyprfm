@@ -824,7 +824,8 @@ Item {
         if (hasCustomItems) {
             return customItems
         }
-        if (selectedFolderPaths.length === 2
+        const canBookmark = typeof activePluginIds === "undefined" || activePluginIds.indexOf("bookmarks") >= 0
+        if (canBookmark && selectedFolderPaths.length === 2
                 && !isTrashView
                 && !fileOps.isRemotePath(selectedFolderPaths[0])
                 && !fileOps.isRemotePath(selectedFolderPaths[1])) {
@@ -967,7 +968,8 @@ Item {
                     items.push({ text: "Split View Here", shortcut: keys("split_view"), action: "split_here", icon: "SquareSplitHorizontal" })
                 else {
                     items.push({ text: "Close Split View", shortcut: keys("split_view"), action: "close_split", icon: "SquareSplitHorizontal" })
-                    items.push({ text: "Save Split to Bookmarks", shortcut: "", action: "save_current_split", icon: "Bookmark" })
+                    if (canBookmark)
+                        items.push({ text: "Save Split to Bookmarks", shortcut: "", action: "save_current_split", icon: "Bookmark" })
                 }
                 items.push({ separator: true })
                 if (!remoteContext) {

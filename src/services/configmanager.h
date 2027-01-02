@@ -82,7 +82,7 @@ class ConfigManager : public QObject
 public:
     explicit ConfigManager(const QString &configPath, QObject *parent = nullptr,
                            const QStringList &themesDirs = QStringList(),
-                           bool desktopDark = true);
+                           bool desktopDark = true, bool bookmarksEnabled = true);
 
     QStringList availableMonospaceFonts() const;
     QStringList availableFonts() const;
@@ -223,6 +223,7 @@ private:
     QStringList m_themesDirs;
     // Picks dark_theme over light_theme while the file sets no "theme".
     bool m_desktopDark = true;
+    const bool m_bookmarksEnabled;
     QFileSystemWatcher m_watcher;
     QFileSystemWatcher m_iconWatcher;
     QTimer m_iconRefreshTimer;
