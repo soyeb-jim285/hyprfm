@@ -1144,6 +1144,94 @@ private slots:
         QCOMPARE(result.toStringList(), QStringList({first, second}));
     }
 
+    void testPaneFallback_data()
+    {
+        QTest::addColumn<bool>("picker");
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<bool>("broken");
+        for (bool picker : {false, true}) {
+            const QByteArray name = picker ? "picker-" : "split-";
+            for (const QString &mode : {QString("detailed"), QString("miller"), QString("unknown")})
+                QTest::newRow((name + mode.toLatin1()).constData()) << picker << mode << false;
+            QTest::newRow((name + "broken").constData()) << picker << QString("detailed") << true;
+        }
+    }
+
+    void testPaneFallback()
+    {
+        QFETCH(bool, picker);
+        QFETCH(QString, mode);
+        QFETCH(bool, broken);
+        App app;
+        QTemporaryDir dir;
+        QFile file(dir.filePath("select-me.txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        QStringList ids{"grid", "detailed"};
+        if (!picker) ids.append("miller");
+        if (!broken) ids.removeAll(mode);
+        app.engine.rootContext()->setContextProperty("availableViews", ids);
+        QVERIFY(app.load(picker ? QJsonObject{{"mode", "open"}, {"current_folder", dir.path()}}
+                                : QJsonObject{}));
+        QStringList panes{"pickerFiles"};
+        if (!picker) {
+            auto *tab = app.tabModel->activeTab();
+            tab->navigateTo(dir.path());
+            tab->resetSecondaryTo(dir.path());
+            tab->setSplitViewEnabled(true);
+            panes = QStringList{"primaryFileView", "secondaryFileView"};
+        }
+        if (broken) {
+            for (const auto &name : panes) {
+                QTRY_VERIFY(app.item(name));
+                auto *factory = App::findItem(app.item(name), "detailedPaneFactory");
+                QVERIFY(factory);
+                QVERIFY(factory->setProperty("source", QUrl::fromLocalFile(dir.filePath("missing.qml"))));
+            }
+        }
+        if (picker)
+            QVERIFY(app.window->setProperty("viewMode", mode));
+        else
+            app.tabModel->activeTab()->setViewMode(mode);
+        for (const auto &name : panes) {
+            QTRY_VERIFY(app.item(name));
+            auto *pane = app.item(name);
+            QTRY_COMPARE(pane->property("effectiveMode").toString(), QString("grid"));
+            auto *grid = pane->property("gridViewItem").value<QQuickItem *>();
+            QVERIFY(grid);
+            QTRY_VERIFY(grid->isVisible());
+            auto model = [grid] { return grid->property("model").value<QAbstractItemModel *>(); };
+            QTRY_VERIFY(model() && model()->rowCount() > 0);
+            QVERIFY(QMetaObject::invokeMethod(grid, "selectAll"));
+            QTRY_COMPARE(grid->property("selectedIndices").toList(), QVariantList{0});
+        }
+        QCOMPARE(picker ? app.window->property("viewMode").toString()
+                        : app.tabModel->activeTab()->requestedViewMode(), mode);
+    }
+
+    void testMillerParentFollowsActiveView()
+    {
+        App app;
+        QVERIFY(app.load());
+        const auto folder = app.home.filePath("parent/current");
+        QVERIFY(QDir().mkpath(folder));
+        auto *model = app.engine.rootContext()->contextProperty("millerParentModel").value<QObject *>();
+        QVERIFY(model);
+        auto *tab = app.tabModel->activeTab();
+        tab->navigateTo(folder);
+        tab->setViewMode("miller");
+        QTRY_COMPARE(model->property("rootPath").toString(), app.home.filePath("parent"));
+        tab->setViewMode("grid");
+        QTRY_COMPARE(model->property("rootPath").toString(), QString());
+        tab->setViewMode("miller");
+        const auto index = app.tabModel->activeIndex();
+        app.tabModel->addTab();
+        app.tabModel->activeTab()->setViewMode("grid");
+        QTRY_COMPARE(model->property("rootPath").toString(), QString());
+        app.tabModel->setActiveIndex(index);
+        QTRY_COMPARE(model->property("rootPath").toString(), app.home.filePath("parent"));
+    }
+
     void testMillerSplitUsesIndependentColumns()
     {
         App app;

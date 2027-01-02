@@ -432,6 +432,9 @@ private slots:
         tabs.append(QJsonObject{{"path", QDir::homePath()}, {"viewMode", "detaild"}});
         model.restoreSession(tabs, 0);
         QCOMPARE(model.activeTab()->viewMode(), QString("grid"));
+        QCOMPARE(model.saveSession().first().toObject()["viewMode"].toString(), QString("detaild"));
+        model.activeTab()->setViewMode("grid");
+        QCOMPARE(model.saveSession().first().toObject()["viewMode"].toString(), QString("grid"));
     }
 
     void testNormalizeViewModeKeepsValidModes()

@@ -105,8 +105,6 @@ ApplicationWindow {
             root.applyActiveTabSort()
         }
         function onViewModeChanged() {
-            if (tabModel.activeTab)
-                root.syncMillerParentModel(tabModel.activeTab.currentPath)
             root.scheduleActivePaneFocus()
         }
         function onSplitViewEnabledChanged() {
@@ -459,12 +457,16 @@ ApplicationWindow {
 
     readonly property var viewIds: typeof availableViews === "undefined"
                                      ? ["grid", "miller", "detailed"] : availableViews
-    readonly property string effectiveView: tabModel.activeTab &&
-        viewIds.indexOf(tabModel.activeTab.viewMode) >= 0 ? tabModel.activeTab.viewMode : "grid"
+    readonly property string requestedView: tabModel.activeTab ? tabModel.activeTab.viewMode : "grid"
+    readonly property string effectiveView: activeFileView() ? activeFileView().effectiveMode : "grid"
+    onEffectiveViewChanged: {
+        if (tabModel.activeTab)
+            root.syncMillerParentModel(tabModel.activeTab.currentPath)
+    }
 
     function syncMillerParentModel(path) {
         if (!millerParentModel) return
-        if (!tabModel.activeTab || tabModel.activeTab.viewMode !== "miller") {
+        if (root.effectiveView !== "miller") {
             millerParentModel.setRootPath("")
             return
         }
@@ -4579,7 +4581,7 @@ ApplicationWindow {
                                 folderFilterEnabled: !root.paneSearchMode("primary")
                                 loadError: root.paneIsRecents("primary") || root.paneShowsSearchResults("primary")
                                     ? "" : root.paneBaseModel("primary").loadError
-                                viewMode: root.effectiveView
+                                viewMode: root.requestedView
                                 sortBy: tabModel.activeTab ? tabModel.activeTab.sortBy : "name"
                                 sortAscending: tabModel.activeTab ? tabModel.activeTab.sortAscending : true
                                 currentPath: root.panePath("primary")
@@ -4684,7 +4686,7 @@ ApplicationWindow {
                                     folderFilterEnabled: !root.paneSearchMode("secondary")
                                     loadError: root.paneIsRecents("secondary") || root.paneShowsSearchResults("secondary")
                                         ? "" : root.paneBaseModel("secondary").loadError
-                                    viewMode: root.effectiveView
+                                    viewMode: root.requestedView
                                     sortBy: tabModel.activeTab ? tabModel.activeTab.sortBy : "name"
                                     sortAscending: tabModel.activeTab ? tabModel.activeTab.sortAscending : true
                                     currentPath: root.panePath("secondary")

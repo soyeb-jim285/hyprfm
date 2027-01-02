@@ -22,9 +22,8 @@ Window {
     // the model.
     property string sortBy: "name"
     property bool sortAscending: true
-    property string viewMode: config.defaultView === "grid" ||
-        (typeof availableViews !== "undefined" && availableViews.indexOf("detailed") < 0)
-        ? "grid" : "detailed"
+    property string viewMode: ["detailed", "list", "miller"].indexOf(config.defaultView) >= 0
+                              ? "detailed" : "grid"
     readonly property bool sidebarAvailable: typeof activePluginIds === "undefined" ||
                                              activePluginIds.indexOf("sidebar") >= 0
     property bool sidebarVisible: sidebarAvailable
@@ -150,7 +149,7 @@ Window {
                         canGoForward: root.historyIndex + 1 < root.history.length
                         sidebarVisible: root.sidebarVisible && root.width >= 700
                         sidebarOnRight: config.sidebarPosition === "right"
-                        currentViewMode: root.viewMode
+                        currentViewMode: files.effectiveMode
                         showWindowControls: true
                         windowButtonLayout: ":close"
                         onSidebarToggleRequested: root.sidebarVisible = !root.sidebarVisible
@@ -178,6 +177,7 @@ Window {
                             folderFilterModel: folderFilter
                             currentPath: fsModel.rootPath
                             viewMode: root.viewMode
+                            viewIds: typeof availableViews === "undefined" ? ["grid", "detailed"] : availableViews
                             sortBy: root.sortBy
                             sortAscending: root.sortAscending
                             onFileActivated: (path, isDirectory) => {

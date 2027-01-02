@@ -2,8 +2,9 @@ import QtQuick
 import HyprFM
 
 FileDetailedView {
+    id: pane
     property bool zoomReady: false
-    visible: paneHost.viewMode === "detailed"
+    visible: paneHost.effectiveMode === "detailed"
     viewModel: visible ? paneHost.displayedModel : null
     folderCountModel: visible ? paneHost.fileModel : null
     literalHighlight: paneHost.folderFilterActive
@@ -20,9 +21,16 @@ FileDetailedView {
     onTransferRequested: (paths, destinationPath, moveOperation) =>
         paneHost.transferRequested(paths, destinationPath, moveOperation)
     onRowHeightChanged: if (zoomReady) sessionState.rowHeightDetailed = rowHeight
-    Component.onCompleted: {
+    function applyZoom() {
         if (sessionState.rowHeightDetailed > 0)
             rowHeight = paneHost.clamp(sessionState.rowHeightDetailed, minRowHeight, maxRowHeight)
+    }
+    Connections {
+        target: sessionState
+        function onRowHeightDetailedChanged() { pane.applyZoom() }
+    }
+    Component.onCompleted: {
+        applyZoom()
         sessionState.rowHeightDetailed = rowHeight
         zoomReady = true
     }

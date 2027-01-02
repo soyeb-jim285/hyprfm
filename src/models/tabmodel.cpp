@@ -129,7 +129,9 @@ void TabModel::setViewMode(const QString &mode)
 {
     const QString normalized = normalizeViewMode(mode);
 
-    if (m_viewMode != normalized) {
+    const auto requested = mode.isEmpty() || mode == "list" ? normalized : mode;
+    if (m_requestedViewMode != requested) {
+        m_requestedViewMode = requested;
         m_viewMode = normalized;
         emit viewModeChanged();
     }

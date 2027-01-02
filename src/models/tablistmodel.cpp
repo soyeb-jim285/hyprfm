@@ -132,7 +132,7 @@ void TabListModel::setDefaultViewMode(const QString &mode)
     m_defaultViewMode = normalized;
     // Apply to tabs still on the built-in default (startup tab before session restore)
     for (TabModel *tab : m_tabs) {
-        if (tab->viewMode() == QStringLiteral("grid"))
+        if (tab->requestedViewMode() == QStringLiteral("grid"))
             tab->setViewMode(normalized);
     }
 }
@@ -202,7 +202,7 @@ void TabListModel::addTab()
     // A new tab continues what you were just doing: it inherits the current
     // tab's view, falling back to the configured default when there is none.
     const TabModel *current = activeTab();
-    tab->setViewMode(current ? current->viewMode() : m_defaultViewMode);
+    tab->setViewMode(current ? current->requestedViewMode() : m_defaultViewMode);
     m_tabs.append(tab);
     connectTab(m_tabs.size() - 1, tab);
     endInsertRows();
@@ -224,7 +224,7 @@ void TabListModel::closeTab(int index)
     TabModel *tab = m_tabs.at(index);
     m_closedTabs.append({
         tab->currentPath(),
-        tab->viewMode(),
+        tab->requestedViewMode(),
         tab->secondaryCurrentPath(),
         tab->sortBy(),
         tab->sortAscending(),
@@ -278,7 +278,7 @@ QJsonArray TabListModel::saveSession() const
     for (const auto *tab : m_tabs) {
         arr.append(QJsonObject{
             {"path", tab->currentPath()},
-            {"viewMode", tab->viewMode()},
+            {"viewMode", tab->requestedViewMode()},
             {"splitViewEnabled", tab->splitViewEnabled()},
             {"splitOrientation", tab->splitOrientation()},
             {"secondaryPath", tab->secondaryCurrentPath()},

@@ -4,8 +4,14 @@ import HyprFM
 Item {
     id: root
 
-    // "grid" | "detailed" | "miller"
+    // Only host-owned loaders can supply panes. A requested ID never becomes a URL.
     property string viewMode: "grid"
+    property var viewIds: typeof availableViews === "undefined" ? ["grid", "detailed", "miller"] : availableViews
+    readonly property var factories: [detailedLoader, millerLoader]
+    readonly property var requestedPane: viewIds.indexOf(viewMode) < 0 ? null
+        : factories.find(pane => pane.mode === viewMode) || null
+    readonly property string effectiveMode: requestedPane && requestedPane.status !== Loader.Error
+        ? requestedPane.mode : "grid"
     property var fileModel: null
     property var folderFilterModel: null
     property bool folderFilterEnabled: true
@@ -57,29 +63,17 @@ Item {
     // the same zoom, which is what the single saved value always meant.
     function applyZoom() {
         const grid = root.gridViewItem
-        const detailed = root.detailedViewItem
-        const miller = root.millerViewItem
         if (grid && sessionState.gridColumns > 0)
             grid.columnCount = clamp(sessionState.gridColumns, grid.minColumns, grid.maxColumns)
-        if (detailed && sessionState.rowHeightDetailed > 0)
-            detailed.rowHeight = clamp(sessionState.rowHeightDetailed,
-                                       detailed.minRowHeight, detailed.maxRowHeight)
-        if (miller && sessionState.rowHeightMiller > 0)
-            miller.rowHeight = clamp(sessionState.rowHeightMiller,
-                                     miller.minRowHeight, miller.maxRowHeight)
     }
 
     Connections {
         target: sessionState
         function onGridColumnsChanged() { root.applyZoom() }
-        function onRowHeightDetailedChanged() { root.applyZoom() }
-        function onRowHeightMillerChanged() { root.applyZoom() }
     }
 
     function activeView() {
-        if (viewMode === "grid") return gridViewItem
-        if (viewMode === "miller") return millerViewItem
-        return detailedViewItem
+        return effectiveMode === "grid" ? gridViewItem : requestedPane.item
     }
 
     property var pendingSelection: null
@@ -257,11 +251,11 @@ Item {
         anchors.top: folderFilterBar.bottom
         anchors.bottom: parent.bottom
         width: Math.max(0, parent.width + root.settledWidthOffset)
-        active: root.viewMode === "grid" || item !== null
+        active: root.effectiveMode === "grid" || item !== null
         sourceComponent: Component {
             FileGridView {
                 property bool zoomReady: false
-                visible: root.viewMode === "grid"
+                visible: root.effectiveMode === "grid"
                 model: visible ? root.displayedModel : null
                 literalHighlight: root.folderFilterActive
                 currentPath: root.currentPath
@@ -285,21 +279,28 @@ Item {
         }
     }
 
-    Loader {
-        id: detailedLoader
+    component PaneFactory: Loader {
+        required property string mode
         anchors.fill: parent
+        required property var paneHost
+        active: paneHost.requestedPane === this || item !== null
+    }
+
+    PaneFactory {
+        id: detailedLoader
+        objectName: "detailedPaneFactory"
+        mode: "detailed"
+        paneHost: root
         anchors.topMargin: folderFilterBar.height
-        active: root.viewMode === "detailed" || item !== null
-        property var paneHost: root
         source: Qt.resolvedUrl("DetailedPane.qml")
     }
 
-    Loader {
+    PaneFactory {
         id: millerLoader
-        anchors.fill: parent
+        objectName: "millerPaneFactory"
+        mode: "miller"
+        paneHost: root
         anchors.topMargin: folderFilterBar.height
-        active: root.viewMode === "miller" || item !== null
-        property var paneHost: root
         source: Qt.resolvedUrl("MillerPane.qml")
     }
 

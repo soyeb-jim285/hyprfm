@@ -27,6 +27,7 @@ public:
     QString currentPath() const;
     QString title() const;
     QString viewMode() const;
+    QString requestedViewMode() const { return m_requestedViewMode; }
     bool canGoBack() const;
     bool canGoForward() const;
     bool splitViewEnabled() const;
@@ -71,6 +72,7 @@ private:
     QString m_currentPath;
     QString m_secondaryCurrentPath;
     QString m_viewMode;
+    QString m_requestedViewMode = QStringLiteral("grid");
     QStringList m_backStack;
     QStringList m_forwardStack;
     QStringList m_secondaryBackStack;
