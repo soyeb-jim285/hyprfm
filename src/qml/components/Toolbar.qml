@@ -304,7 +304,8 @@ Rectangle {
                                 { mode: "grid",     icon: "Grid",         name: "Grid view" },
                                 { mode: "miller",   icon: "Columns3",     name: "Miller column view" },
                                 { mode: "detailed", icon: "AlignJustify", name: "Detailed view" }
-                            ].filter(mode => !root.filePickerMode || mode.mode !== "miller")
+                            ].filter(mode => (!root.filePickerMode || mode.mode !== "miller") &&
+                                (typeof availableViews === "undefined" || availableViews.indexOf(mode.mode) >= 0))
 
                             delegate: HoverRect {
                                 id: viewButton

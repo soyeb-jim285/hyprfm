@@ -1,0 +1,4 @@
+{
+    "id": "bulk-rename", "name": "Bulk rename", "api": 1,
+    "scope": "window", "standard": true, "requires": [], "provides": ["rename-selection"]
+}

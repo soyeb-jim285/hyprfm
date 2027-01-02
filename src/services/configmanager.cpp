@@ -16,6 +16,21 @@
 
 namespace {
 
+QVariantMap pluginPreferencesFrom(const toml::table &doc)
+{
+    const auto plugins = doc["plugins"];
+    QVariantMap prefs;
+    prefs[""] = QString::fromStdString(plugins["profile"].value_or(std::string("standard")));
+    for (const auto *key : {"enabled", "disabled"}) {
+        if (const auto *ids = plugins[key].as_array()) {
+            for (const auto &node : *ids)
+                if (auto id = node.value<std::string>(); id && !id->empty())
+                    prefs[QString::fromStdString(*id)] = QString::fromLatin1(key);
+        }
+    }
+    return prefs;
+}
+
 // A failed parse must never turn a partial settings update into a new file.
 // Read before detaching the watcher so an external repair is still noticed.
 bool readForUpdate(const QString &path, toml::table &config)
@@ -467,6 +482,11 @@ void ConfigManager::loadConfig()
         // Parse before touching any member: a broken file (a duplicated table,
         // a typo) must leave the last good configuration in effect.
         auto config = toml::parse_file(m_configPath.toStdString());
+        const auto prefs = pluginPreferencesFrom(config);
+        if (m_pluginPreferences != prefs) {
+            m_pluginPreferences = prefs;
+            emit pluginPreferencesChanged();
+        }
         // Every key that is not in the file goes back to its default, so
         // deleting a line from config.toml takes effect on reload instead of
         // leaving the old value in memory. The window-controls default comes
@@ -1361,7 +1381,11 @@ bool ConfigManager::savePluginPreference(const QString &id, const QString &value
                 ids->push_back(id.toStdString());
         }
     }
-    return writeConfigDocument(m_configPath, doc);
+    if (!writeConfigDocument(m_configPath, doc))
+        return false;
+    m_pluginPreferences = pluginPreferencesFrom(doc);
+    emit pluginPreferencesChanged();
+    return true;
 }
 
 void ConfigManager::saveSettings(const QVariantMap &settings)

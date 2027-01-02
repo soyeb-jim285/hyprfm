@@ -39,9 +39,11 @@ foreach(id IN LISTS hyprfm_plugins)
     string(MAKE_C_IDENTIFIER "${id}" option_name)
     string(TOUPPER "${option_name}" option_name)
     list(APPEND builtin_manifests "${PROJECT_SOURCE_DIR}/plugins/${id}/plugin.json")
-    if(HYPRFM_${option_name})
+    if(HYPRFM_${option_name} AND EXISTS "${PROJECT_SOURCE_DIR}/plugins/${id}/CMakeLists.txt")
         add_subdirectory("${PROJECT_SOURCE_DIR}/plugins/${id}" "plugins/${id}")
         target_link_libraries(hyprfm PRIVATE hyprfm_${id})
+    endif()
+    if(HYPRFM_${option_name})
         list(APPEND builtins "${id}")
     endif()
 endforeach()
@@ -124,17 +126,13 @@ list(APPEND hyprfm_qml_module_args
         qml/components/HoverRect.qml
         qml/views/FileViewContainer.qml
         qml/views/FileGridView.qml
-        qml/views/FileDetailedView.qml
-        qml/views/FileMillerView.qml
         qml/views/KineticWheelScroller.qml
         qml/components/ContextMenu.qml
-        qml/components/BulkRenameDialog.qml
         qml/components/ArchivePasswordDialog.qml
         qml/components/ConfirmDialog.qml
         qml/components/QuillThemeBinding.qml
         qml/components/RemoteConnectDialog.qml
         qml/components/PreviewLoader.qml
-        qml/components/QuickPreview.qml
         qml/components/FileDropArea.qml
         qml/components/CsvTable.qml
         qml/components/Toast.qml
@@ -214,6 +212,19 @@ else()
     file(REMOVE "${CMAKE_CURRENT_BINARY_DIR}/HyprFM/qml/components/TerminalPanel.qml")
 endif()
 
+macro(optional_qml option_name)
+    foreach(source ${ARGN})
+        if(${option_name})
+            list(APPEND hyprfm_qml_module_args "${source}")
+        else()
+            file(REMOVE "${CMAKE_CURRENT_BINARY_DIR}/HyprFM/${source}")
+        endif()
+    endforeach()
+endmacro()
+optional_qml(HYPRFM_BULK_RENAME qml/components/BulkRenameDialog.qml)
+optional_qml(HYPRFM_QUICK_PREVIEW qml/components/QuickPreview.qml)
+optional_qml(HYPRFM_VIEW_DETAILED qml/views/FileDetailedView.qml qml/views/DetailedPane.qml)
+optional_qml(HYPRFM_VIEW_MILLER qml/views/FileMillerView.qml qml/views/MillerPane.qml)
 qt_add_qml_module(hyprfm ${hyprfm_qml_module_args})
 
 # The app logo, for the About page; the installed copy is only in the icon

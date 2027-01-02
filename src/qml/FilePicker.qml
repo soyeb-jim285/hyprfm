@@ -22,7 +22,9 @@ Window {
     // the model.
     property string sortBy: "name"
     property bool sortAscending: true
-    property string viewMode: config.defaultView === "grid" ? "grid" : "detailed"
+    property string viewMode: config.defaultView === "grid" ||
+        (typeof availableViews !== "undefined" && availableViews.indexOf("detailed") < 0)
+        ? "grid" : "detailed"
     property bool sidebarVisible: true
     property var selectedPaths: []
     property var history: []    // seeded once below; a binding would rewrite it on navigation

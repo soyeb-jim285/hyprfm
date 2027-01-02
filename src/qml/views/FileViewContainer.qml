@@ -290,36 +290,8 @@ Item {
         anchors.fill: parent
         anchors.topMargin: folderFilterBar.height
         active: root.viewMode === "detailed" || item !== null
-        sourceComponent: Component {
-            FileDetailedView {
-                property bool zoomReady: false
-                visible: root.viewMode === "detailed"
-                viewModel: visible ? root.displayedModel : null
-                folderCountModel: visible ? root.fileModel : null
-                literalHighlight: root.folderFilterActive
-                currentPath: root.currentPath
-
-                sortColumn: root.sortBy
-                sortAscending: root.sortAscending
-
-                onFileActivated: (fp, isDir) => root.fileActivated(fp, isDir)
-                onOpenInNewTabRequested: path => root.openInNewTabRequested(path)
-                onFilterKeyPressed: event => root.handleFilterKey(event)
-                onContextMenuRequested: (fp, isDir, pos) => root.contextMenuRequested(fp, isDir, pos)
-                onSortRequested: (col, asc) => root.sortRequested(col, asc)
-                onSelectedIndicesChanged: root.selectionChanged()
-                onInteractionStarted: root.interactionStarted()
-                onTransferRequested: (paths, destinationPath, moveOperation) => root.transferRequested(paths, destinationPath, moveOperation)
-                onRowHeightChanged: if (zoomReady) sessionState.rowHeightDetailed = rowHeight
-
-                Component.onCompleted: {
-                    if (sessionState.rowHeightDetailed > 0)
-                        rowHeight = root.clamp(sessionState.rowHeightDetailed, minRowHeight, maxRowHeight)
-                    sessionState.rowHeightDetailed = rowHeight
-                    zoomReady = true
-                }
-            }
-        }
+        property var paneHost: root
+        source: Qt.resolvedUrl("DetailedPane.qml")
     }
 
     Loader {
@@ -327,33 +299,8 @@ Item {
         anchors.fill: parent
         anchors.topMargin: folderFilterBar.height
         active: root.viewMode === "miller" || item !== null
-        sourceComponent: Component {
-            FileMillerView {
-                secondaryPane: root.secondaryPane
-                editingFolderFilter: root.editingFolderFilter
-                property bool zoomReady: false
-                visible: root.viewMode === "miller"
-                fileModel: visible ? root.displayedModel : null
-                literalHighlight: root.folderFilterActive
-                currentPath: root.currentPath
-
-                onFileActivated: (fp, isDir) => root.fileActivated(fp, isDir)
-                onOpenInNewTabRequested: path => root.openInNewTabRequested(path)
-                onFilterKeyPressed: event => root.handleFilterKey(event)
-                onContextMenuRequested: (fp, isDir, pos) => root.contextMenuRequested(fp, isDir, pos)
-                onSelectionChanged: root.selectionChanged()
-                onInteractionStarted: root.interactionStarted()
-                onTransferRequested: (paths, destinationPath, moveOperation) => root.transferRequested(paths, destinationPath, moveOperation)
-                onRowHeightChanged: if (zoomReady) sessionState.rowHeightMiller = rowHeight
-
-                Component.onCompleted: {
-                    if (sessionState.rowHeightMiller > 0)
-                        rowHeight = root.clamp(sessionState.rowHeightMiller, minRowHeight, maxRowHeight)
-                    sessionState.rowHeightMiller = rowHeight
-                    zoomReady = true
-                }
-            }
-        }
+        property var paneHost: root
+        source: Qt.resolvedUrl("MillerPane.qml")
     }
 
     Text {

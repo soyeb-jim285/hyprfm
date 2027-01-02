@@ -911,7 +911,8 @@ Item {
                     items.push({ text: "Set as Wallpaper", shortcut: "", action: "setwallpaper", icon: "Image" })
 
                 items.push({ separator: true })
-                items.push({
+                if (effectivePaths.length <= 1 || typeof activePluginIds === "undefined" ||
+                    activePluginIds.indexOf("bulk-rename") >= 0) items.push({
                     text: effectivePaths.length > 1 ? "Bulk Rename..." : "Rename...",
                     shortcut: keys("rename"),
                     action: effectivePaths.length > 1 ? "bulkrename" : "rename",
@@ -929,7 +930,8 @@ Item {
                     { text: "Grid", shortcut: keys("grid_view"), action: "view_grid", checked: currentViewMode === "grid", icon: "Grid" },
                     { text: "Miller", shortcut: keys("miller_view"), action: "view_miller", checked: currentViewMode === "miller", icon: "Columns3" },
                     { text: "Detailed", shortcut: keys("detailed_view"), action: "view_detailed", checked: currentViewMode === "detailed", icon: "AlignJustify" }
-                ]
+                ].filter(item => typeof availableViews === "undefined" ||
+                                 availableViews.indexOf(item.action.substring(5)) >= 0)
             })
             items.push({ text: "Sort By", shortcut: "", action: "sort_toggle", isSubmenu: true, icon: "SlidersH",
                 submenuItems: [

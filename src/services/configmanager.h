@@ -15,6 +15,7 @@ class ConfigManager : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QStringList availableFonts READ availableFonts CONSTANT)
+    Q_PROPERTY(QVariantMap pluginPreferences MEMBER m_pluginPreferences NOTIFY pluginPreferencesChanged)
     Q_PROPERTY(QStringList availableMonospaceFonts READ availableMonospaceFonts CONSTANT)
     Q_PROPERTY(QStringList availableIconThemes READ availableIconThemes CONSTANT)
     Q_PROPERTY(QStringList availableThemes READ availableThemes CONSTANT)
@@ -194,6 +195,7 @@ public:
 
 signals:
     void configChanged();
+    void pluginPreferencesChanged();
     void configErrorChanged();
     void savedSplitsChanged();
     void listColumnsChanged();
@@ -215,6 +217,7 @@ private:
     QMap<QString, QVariantMap> m_folderSort;
 
     QString m_configPath;
+    QVariantMap m_pluginPreferences;
     QStringList m_themesDirs;
     // Picks dark_theme over light_theme while the file sets no "theme".
     bool m_desktopDark = true;

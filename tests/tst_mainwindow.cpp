@@ -133,6 +133,10 @@ class TestMainWindow : public QObject
             engine.addImportPath(moduleDir.path());
             engine.addImportPath(QStringLiteral(TEST_SOURCE_DIR "/src/qml"));
             QQmlContext *ctx = engine.rootContext();
+            if (omitServices) {
+                ctx->setContextProperty("availableViews", QStringList{"grid"});
+                ctx->setContextProperty("activePluginIds", QStringList{});
+            }
             ctx->setContextProperty("config", config);
             ctx->setContextProperty("pluginReport", QVariantMap{
                 {"profile", "standard"}, {"safeMode", false}, {"warnings", QStringList{}},
@@ -586,6 +590,24 @@ private slots:
         QVERIFY(app.load());
         QVERIFY(!app.window->property("currentSelectedSizePending").toBool());
         QVERIFY(!app.engine.rootContext()->contextProperty("diskUsageService").value<QObject *>());
+        auto *tab = app.tabModel->activeTab();
+        tab->setViewMode("miller");
+        QCOMPARE(tab->viewMode(), QString("miller"));
+        QCOMPARE(app.window->property("effectiveView").toString(), QString("grid"));
+        QVERIFY(!app.item("viewModeButton_miller"));
+        QVERIFY(!app.item("viewModeButton_detailed"));
+        QVERIFY(!app.window->property("quickPreviewEnabled").toBool());
+        QTemporaryDir files;
+        QFile file(files.filePath("sample.txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("sample");
+        file.close();
+        tab->navigateTo(files.path());
+        auto *grid = app.item("primaryFileView")->property("gridViewItem").value<QQuickItem *>();
+        QVERIFY(grid);
+        QTRY_COMPARE(grid->property("count").toInt(), 1);
+        QVERIFY(QMetaObject::invokeMethod(grid, "selectAll"));
+        QTRY_VERIFY(app.window->property("currentSelectedSize").toString().startsWith("6"));
     }
 
     void testPluginSettings()

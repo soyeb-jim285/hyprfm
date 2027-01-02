@@ -1047,6 +1047,15 @@ int main(int argc, char *argv[])
 
     QQmlContext *shared = engine.rootContext();
     shared->setContextProperty("pluginReport", pluginReport.toVariantMap());
+    shared->setContextProperty("activePluginIds", plugins.activationOrder());
+    QStringList availableViews{"grid"};
+    for (const auto &value : pluginReport.value("plugins").toArray()) {
+        const auto entry = value.toObject();
+        if (entry["enabled"].toBool() && entry.contains("view")
+            && (pickerRequestPath.isEmpty() || entry["picker"].toBool()))
+            availableViews.append(entry["view"].toString());
+    }
+    shared->setContextProperty("availableViews", availableViews);
     shared->setContextProperty("config", config);
     shared->setContextProperty("theme", theme);
     shared->setContextProperty("bookmarks", bookmarks);
@@ -1177,23 +1186,24 @@ int main(int argc, char *argv[])
         splitFsModel->setHiddenLast(config->hiddenLast());
         if (activeTab && activeTab->splitViewEnabled())
             splitFsModel->setRootPath(initialSecondaryPath);
-        auto *millerParentModel = new FileSystemModel(w);
-        millerParentModel->setShowHidden(config->showHidden());
-        millerParentModel->setHiddenLast(config->hiddenLast());
-        auto *millerPreviewModel = new FileSystemModel(w);
-        millerPreviewModel->setShowHidden(config->showHidden());
-        millerPreviewModel->setHiddenLast(config->hiddenLast());
-        auto *splitMillerParentModel = new FileSystemModel(w);
-        auto *splitMillerPreviewModel = new FileSystemModel(w);
-        for (auto *model : {splitMillerParentModel, splitMillerPreviewModel}) {
+        auto millerModel = [&]() -> FileSystemModel * {
+            if (!availableViews.contains("miller"))
+                return nullptr;
+            auto *model = new FileSystemModel(w);
             model->setShowHidden(config->showHidden());
             model->setHiddenLast(config->hiddenLast());
-        }
+            return model;
+        };
+        auto *millerParentModel = millerModel();
+        auto *millerPreviewModel = millerModel();
+        auto *splitMillerParentModel = millerModel();
+        auto *splitMillerPreviewModel = millerModel();
         mark("fsModels populated");
         QObject::connect(config, &ConfigManager::configChanged, w,
                          [=]() {
             for (FileSystemModel *model : {fsModel, splitFsModel, millerParentModel, millerPreviewModel,
                                           splitMillerParentModel, splitMillerPreviewModel}) {
+                if (!model) continue;
                 model->setHiddenLast(config->hiddenLast());
                 model->setShowHidden(config->showHidden());
             }

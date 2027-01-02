@@ -453,7 +453,13 @@ ApplicationWindow {
         return slashIndex > 0 ? path.substring(0, slashIndex) : "/"
     }
 
+    readonly property var viewIds: typeof availableViews === "undefined"
+                                     ? ["grid", "miller", "detailed"] : availableViews
+    readonly property string effectiveView: tabModel.activeTab &&
+        viewIds.indexOf(tabModel.activeTab.viewMode) >= 0 ? tabModel.activeTab.viewMode : "grid"
+
     function syncMillerParentModel(path) {
+        if (!millerParentModel) return
         if (!tabModel.activeTab || tabModel.activeTab.viewMode !== "miller") {
             millerParentModel.setRootPath("")
             return
@@ -473,9 +479,13 @@ ApplicationWindow {
         root.remoteConnectDialog.open()
     }
 
+    readonly property bool quickPreviewEnabled: typeof activePluginIds === "undefined" ||
+                                                activePluginIds.indexOf("quick-preview") >= 0
     function showQuickPreview(path) {
+        if (!quickPreviewEnabled) return
         quickPreviewLoader.active = true
         const preview = root.quickPreview
+        if (!preview) return
         preview.fileModel = root.paneBaseModel(activePane)
         preview.filePath = path
         preview.directoryFiles = getDirectoryFiles()
@@ -661,10 +671,7 @@ ApplicationWindow {
         if (!view)
             return null
 
-        var vm = tabModel.activeTab ? tabModel.activeTab.viewMode : "grid"
-        if (vm === "grid") return view.gridViewItem
-        if (vm === "miller") return view.millerViewItem
-        return view.detailedViewItem
+        return view.activeView()
     }
 
     function activeSubView() {
@@ -1179,7 +1186,7 @@ ApplicationWindow {
         var indices = subView.selectedIndices
         currentSelectedCount = indices.length
 
-        if (!diskUsageService || indices.length === 0) {
+        if (indices.length === 0) {
             cancelSelectedSizeRequest()
             currentSelectedSize = ""
             currentSelectedSizePending = false
@@ -1188,6 +1195,19 @@ ApplicationWindow {
 
         var paths = []
         var model = paneModel(activePane)
+        if (!diskUsageService) {
+            currentSelectedSizePending = false
+            currentSelectedSize = ""
+            var total = 0
+            for (const row of indices) {
+                if (isDirectoryFromModel(model, row)) return
+                const bytes = model.data(model.index(row, 0), 259 /* FileSizeRole */)
+                if (typeof bytes !== "number" || bytes < 0) return
+                total += bytes
+            }
+            currentSelectedSize = Qt.locale().formattedDataSize(total)
+            return
+        }
         for (var i = 0; i < indices.length; ++i) {
             var selectedPath = filePathFromModel(model, indices[i])
             if (isLocalPath(selectedPath))
@@ -1365,11 +1385,13 @@ ApplicationWindow {
     }
 
     function openBulkRenameDialog(paths) {
+        if (typeof activePluginIds !== "undefined" && activePluginIds.indexOf("bulk-rename") < 0)
+            return
         if (!paths || paths.length < 2)
             return
 
         bulkRenameDialogLoader.active = true
-        root.bulkRenameDialog.openForPaths(paths)
+        if (root.bulkRenameDialog) root.bulkRenameDialog.openForPaths(paths)
     }
 
     function toggleRenameWorkflow(paths) {
@@ -1583,11 +1605,8 @@ ApplicationWindow {
         anchors.fill: parent
         z: 1000
         active: false
-        sourceComponent: Component {
-            BulkRenameDialog {
-                onRenameApplied: (paths) => root.handleBulkRenameApplied(paths)
-            }
-        }
+        source: Qt.resolvedUrl("components/BulkRenameDialog.qml")
+        onLoaded: item.renameApplied.connect(root.handleBulkRenameApplied)
     }
     readonly property var bulkRenameDialog: bulkRenameDialogLoader.item
 
@@ -3355,7 +3374,7 @@ ApplicationWindow {
                 fileModel: root.paneBaseModel(root.activePane)
                 splitViewEnabled: root.splitViewEnabled()
                 isTrashView: root.isTrashView
-                currentViewMode: tabModel.activeTab ? tabModel.activeTab.viewMode : "grid"
+                currentViewMode: root.effectiveView
                 currentSortBy: tabModel.activeTab ? tabModel.activeTab.sortBy : "name"
                 currentSortAscending: tabModel.activeTab ? tabModel.activeTab.sortAscending : true
 
@@ -3752,11 +3771,13 @@ ApplicationWindow {
 
     Shortcut {
         sequence: config.shortcutMap["miller_view"]
+        enabled: root.viewIds.indexOf("miller") >= 0
         onActivated: { if (tabModel.activeTab) tabModel.activeTab.viewMode = "miller" }
     }
 
     Shortcut {
         sequence: config.shortcutMap["detailed_view"]
+        enabled: root.viewIds.indexOf("detailed") >= 0
         onActivated: { if (tabModel.activeTab) tabModel.activeTab.viewMode = "detailed" }
     }
 
@@ -3913,7 +3934,7 @@ ApplicationWindow {
     // Quick preview (spacebar)
     Shortcut {
         sequence: config.shortcutMap["quick_preview"]
-        enabled: !root.editingFolderFilter
+        enabled: root.quickPreviewEnabled && !root.editingFolderFilter
         onActivated: {
             if (root.quickPreview && root.quickPreview.active) {
                 root.quickPreview.active = false
@@ -4346,7 +4367,7 @@ ApplicationWindow {
                 searchDateFilter: root.searchProxyForPane(activePane).dateFilter
                 searchSizeFilter: root.searchProxyForPane(activePane).sizeFilter
                 filterPanelOpen: root.paneFilterPanelOpen(activePane)
-                currentViewMode: tabModel.activeTab ? tabModel.activeTab.viewMode : "grid"
+                currentViewMode: root.effectiveView
                 onViewModeRequested: (mode) => {
                     if (tabModel.activeTab) tabModel.activeTab.viewMode = mode
                 }
@@ -4514,7 +4535,7 @@ ApplicationWindow {
                                 folderFilterEnabled: !root.paneSearchMode("primary")
                                 loadError: root.paneIsRecents("primary") || root.paneShowsSearchResults("primary")
                                     ? "" : root.paneBaseModel("primary").loadError
-                                viewMode: tabModel.activeTab ? tabModel.activeTab.viewMode : "grid"
+                                viewMode: root.effectiveView
                                 sortBy: tabModel.activeTab ? tabModel.activeTab.sortBy : "name"
                                 sortAscending: tabModel.activeTab ? tabModel.activeTab.sortAscending : true
                                 currentPath: root.panePath("primary")
@@ -4619,7 +4640,7 @@ ApplicationWindow {
                                     folderFilterEnabled: !root.paneSearchMode("secondary")
                                     loadError: root.paneIsRecents("secondary") || root.paneShowsSearchResults("secondary")
                                         ? "" : root.paneBaseModel("secondary").loadError
-                                    viewMode: tabModel.activeTab ? tabModel.activeTab.viewMode : "grid"
+                                    viewMode: root.effectiveView
                                     sortBy: tabModel.activeTab ? tabModel.activeTab.sortBy : "name"
                                     sortAscending: tabModel.activeTab ? tabModel.activeTab.sortAscending : true
                                     currentPath: root.panePath("secondary")
@@ -4744,31 +4765,30 @@ ApplicationWindow {
         anchors.fill: parent
         z: 100
         active: false
-        sourceComponent: Component {
-            QuickPreview {
-                id: quickPreviewItem
-                objectName: "quickPreview"
-                onOpenRequested: (path, isDirectory) => {
-                    if (isDirectory) {
-                        root.navigateActivePaneTo(path)
-                    } else {
-                        fileOps.openFile(path)
-                        recentFiles.addRecent(path)
-                    }
-                }
-                onUnlockArchiveRequested: (path, retry) => {
-                    root.askArchivePassword(path, "", retry)
-                }
-                onUnlockSucceeded: {
-                    root.passwordDialogContext = null
-                    if (root.archivePasswordDialog)
-                        root.archivePasswordDialog.succeeded()
-                }
-                onClosed: {
-                    quickPreviewItem.active = false
-                    root.scheduleActivePaneFocus()
-                }
+        source: Qt.resolvedUrl("components/QuickPreview.qml")
+        onLoaded: item.objectName = "quickPreview"
+    }
+    Connections {
+        target: quickPreviewLoader.item
+        function onOpenRequested(path, isDirectory) {
+            if (isDirectory) {
+                root.navigateActivePaneTo(path)
+            } else {
+                fileOps.openFile(path)
+                recentFiles.addRecent(path)
             }
+        }
+        function onUnlockArchiveRequested(path, retry) {
+            root.askArchivePassword(path, "", retry)
+        }
+        function onUnlockSucceeded() {
+            root.passwordDialogContext = null
+            if (root.archivePasswordDialog)
+                root.archivePasswordDialog.succeeded()
+        }
+        function onClosed() {
+            quickPreviewLoader.item.active = false
+            root.scheduleActivePaneFocus()
         }
     }
     readonly property var quickPreview: quickPreviewLoader.item

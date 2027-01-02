@@ -1041,6 +1041,7 @@ Window {
 
             Q.Slider {
                 objectName: "iconSizeDetailed"
+                visible: typeof availableViews === "undefined" || availableViews.indexOf("detailed") >= 0
                 Layout.fillWidth: true
                 label: "Detailed view"
                 from: 22
@@ -1052,6 +1053,7 @@ Window {
 
             Q.Slider {
                 objectName: "iconSizeMiller"
+                visible: typeof availableViews === "undefined" || availableViews.indexOf("miller") >= 0
                 Layout.fillWidth: true
                 label: "Miller view"
                 from: 22
@@ -1419,7 +1421,6 @@ Window {
     }
 
     readonly property var startupPlugins: typeof pluginReport === "undefined" ? null : pluginReport
-    property var pluginChanges: ({})
     property string pluginMessage: ""
 
     function changePlugin(id, value) {
@@ -1427,9 +1428,6 @@ Window {
             pluginMessage = "Could not save. Check config.toml and file permissions."
             return
         }
-        const changes = Object.assign({}, pluginChanges)
-        changes[id] = value
-        pluginChanges = changes
         pluginMessage = "Saved. Quit all HyprFM windows and reopen to apply changes."
     }
 
@@ -1460,21 +1458,29 @@ Window {
                 label: "Profile"
                 enabled: root.startupPlugins !== null && !root.startupPlugins.safeMode
                 model: ["minimal", "standard", "full"]
-                currentIndex: root.optionIndex(model, root.pluginChanges[""] ||
-                    (root.startupPlugins ? root.startupPlugins.profile : "standard"), 1)
+                currentIndex: root.optionIndex(model, config.pluginPreferences[""] || "standard", 1)
                 onSelected: (_, value) => root.changePlugin("", value)
             }
             Repeater {
                 model: root.startupPlugins ? root.startupPlugins.plugins : []
-                delegate: Q.Dropdown {
+                delegate: ColumnLayout {
                     required property var modelData
                     Layout.fillWidth: true
-                    label: modelData.name + " (" + modelData.reason + ")"
-                    enabled: !root.startupPlugins.safeMode && modelData.reason !== "not built"
-                    model: ["auto", "enabled", "disabled"]
-                    currentIndex: root.optionIndex(model, root.pluginChanges[modelData.id] ||
-                                                   modelData.preference, 0)
-                    onSelected: (_, value) => root.changePlugin(modelData.id, value)
+                    Text {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        color: Theme.accent
+                        font.pointSize: Theme.fontSmall
+                        text: modelData.name + " (" + modelData.reason + ")"
+                    }
+                    Q.Dropdown {
+                        Layout.fillWidth: true
+                        label: "Start-up"
+                        enabled: !root.startupPlugins.safeMode && modelData.reason !== "not built"
+                        model: ["auto", "enabled", "disabled"]
+                        currentIndex: root.optionIndex(model, config.pluginPreferences[modelData.id] || "auto", 0)
+                        onSelected: (_, value) => root.changePlugin(modelData.id, value)
+                    }
                 }
             }
         }

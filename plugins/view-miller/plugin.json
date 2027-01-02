@@ -1,0 +1,5 @@
+{
+    "id": "view-miller", "name": "Miller columns", "api": 1,
+    "scope": "pane", "standard": true, "requires": [], "provides": ["view"],
+    "view": "miller", "picker": false
+}

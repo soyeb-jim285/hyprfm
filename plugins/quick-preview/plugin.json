@@ -1,0 +1,4 @@
+{
+    "id": "quick-preview", "name": "Quick preview", "api": 1,
+    "scope": "window", "standard": true, "requires": [], "provides": ["preview-overlay"]
+}
