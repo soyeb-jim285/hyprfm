@@ -1627,12 +1627,11 @@ ApplicationWindow {
         anchors.fill: parent
         z: 1000
         active: false
-        sourceComponent: Component {
-            ArchivePasswordDialog {
-                objectName: "archivePasswordDialog"
-                onConfirmed: (password) => root.handleArchivePasswordConfirmed(password)
-                onRejected: root.passwordDialogContext = null
-            }
+        source: Qt.resolvedUrl("components/ArchivePasswordDialog.qml")
+        onLoaded: {
+            item.objectName = "archivePasswordDialog"
+            item.confirmed.connect(root.handleArchivePasswordConfirmed)
+            item.rejected.connect(() => { root.passwordDialogContext = null })
         }
     }
     readonly property var archivePasswordDialog: archivePasswordDialogLoader.item
@@ -4107,7 +4106,7 @@ ApplicationWindow {
         } else if (fileOps.isExecutable(filePath)) {
             root.runCandidatePath = filePath
             root.openDialog(runExecutableDialogLoader)
-        } else if (fileOps.isArchive(filePath)) {
+        } else if (fileOps.archiveEnabled && fileOps.isArchive(filePath)) {
             // Into a fresh folder next to the archive: extracting into the
             // parent directory would silently replace files with the same
             // names ("Extract Here" in the context menu still does that, on
@@ -4147,6 +4146,7 @@ ApplicationWindow {
     // Asking may be a first ask (open the dialog) or the answer to one the
     // user just gave (report into the dialog already up, without closing it).
     function askArchivePassword(path, dest, retry) {
+        if (!fileOps.archiveEnabled) return
         root.passwordDialogContext = { path: path, dest: dest }
         archivePasswordDialogLoader.active = true
         if (retry && root.archivePasswordDialog.visible)

@@ -89,6 +89,7 @@ QString noTerminalMessage()
     return QStringLiteral("No terminal emulator found — set $TERMINAL to yours");
 }
 
+#ifndef HYPRFM_NO_ARCHIVE
 // Total size of all regular files under a directory, used to turn raw
 // extraction output into smooth byte-based progress (7z prints no per-file
 // lines, only an in-place percentage that stalls near the end).
@@ -146,6 +147,8 @@ qint64 dirTotalBytes(const QString &dir)
     }
     return total;
 }
+
+#endif
 
 // Signal a subprocess by its pid (published as an atomic by simple
 // operations) so transfers can be paused, resumed or cancelled from the GUI
@@ -915,6 +918,7 @@ QString localTrashPathFor(const QString &path)
     return {};
 }
 
+#ifndef HYPRFM_NO_ARCHIVE
 enum class ArchiveKind {
     TarZst,
     None,
@@ -958,6 +962,8 @@ ArchiveKind archiveKindForPath(const QString &path)
     return ArchiveKind::None;
 }
 
+#endif
+
 // A failure the user can act on: name the binary that is missing rather than
 // reporting "Failed to start compression", which reads like a disk error.
 QString missingToolMessage(const QString &program)
@@ -967,6 +973,7 @@ QString missingToolMessage(const QString &program)
         .arg(program);
 }
 
+#ifndef HYPRFM_NO_ARCHIVE
 // Nothing on this system can handle the archive at all.
 QString missingArchiveToolMessage(const QString &archivePath)
 {
@@ -1141,6 +1148,8 @@ QStringList archiveEntriesFromOutput(const QString &program, const QString &outp
     return entries;
 }
 
+#endif
+
 QStringList nameParts(const QString &name)
 {
     const int dotIndex = name.lastIndexOf('.');
@@ -1191,9 +1200,15 @@ QString renameTargetError(const QString &targetPath)
 
 }
 
-FileOperations::FileOperations(QObject *parent)
+FileOperations::FileOperations(QObject *parent, bool archiveEnabled)
     : QObject(parent)
+#ifdef HYPRFM_NO_ARCHIVE
+    , m_archiveEnabled(false)
+#else
+    , m_archiveEnabled(archiveEnabled)
+#endif
 {
+    Q_UNUSED(archiveEnabled);
 }
 
 bool FileOperations::busy() const { return m_busy; }
@@ -2365,9 +2380,21 @@ void FileOperations::openNewWindow(const QString &dirPath)
         emit operationFinished(false, QStringLiteral("Failed to open a new window"));
 }
 
+#ifdef HYPRFM_NO_ARCHIVE
+// Keep the meta-object stable across builds for shared QML and the portal.
+int FileOperations::compressFiles(const QStringList &, const QString &) { return -1; }
+int FileOperations::extractArchive(const QString &, const QString &) { return -1; }
+int FileOperations::extractArchive(const QString &, const QString &, const QString &) { return -1; }
+QString FileOperations::newExtractionFolder(const QString &) { return {}; }
+void FileOperations::extractArchiveTo(const QString &) {}
+void FileOperations::onExtractFolderChosen(uint, const QVariantMap &) {}
+QString FileOperations::archivePassword(const QString &) const { return {}; }
+void FileOperations::cacheArchivePassword(const QString &, const QString &) {}
+void FileOperations::clearArchivePassword(const QString &) {}
+#else
 int FileOperations::compressFiles(const QStringList &paths, const QString &format)
 {
-    if (paths.isEmpty()) return -1;
+    if (!m_archiveEnabled || paths.isEmpty()) return -1;
 
     // Determine output name from first file's parent + name
     QFileInfo first(paths.first());
@@ -2511,6 +2538,7 @@ int FileOperations::extractArchive(const QString &archivePath, const QString &de
 int FileOperations::extractArchive(const QString &archivePath, const QString &destination,
                                    const QString &password)
 {
+    if (!m_archiveEnabled) return -1;
     QString program;
     QStringList args;
     if (!archiveExtractCommand(archivePath, destination, password, &program, &args)) {
@@ -2682,6 +2710,7 @@ int FileOperations::extractArchive(const QString &archivePath, const QString &de
 // or an empty string after reporting the failure.
 QString FileOperations::newExtractionFolder(const QString &archivePath)
 {
+    if (!m_archiveEnabled) return {};
     const QString normalized = normalizeLocation(archivePath);
     const QString parent = parentLocation(normalized);
     QString base = locationFileName(normalized);
@@ -2724,6 +2753,7 @@ const QString kPortalRequest = QStringLiteral("org.freedesktop.portal.Request");
 // could otherwise arrive before anyone is listening.
 void FileOperations::extractArchiveTo(const QString &archivePath)
 {
+    if (!m_archiveEnabled) return;
     stopWaitingForExtractFolder();   // a newer ask replaces an unanswered one
 
     QDBusConnection bus = QDBusConnection::sessionBus();
@@ -2799,6 +2829,7 @@ QString FileOperations::archivePassword(const QString &archivePath) const
 
 void FileOperations::cacheArchivePassword(const QString &archivePath, const QString &password)
 {
+    if (!m_archiveEnabled) return;
     m_archivePasswords.insert(archivePath, password);
 }
 
@@ -2806,6 +2837,8 @@ void FileOperations::clearArchivePassword(const QString &archivePath)
 {
     m_archivePasswords.remove(archivePath);
 }
+
+#endif
 
 double FileOperations::progressFraction(int current, int total)
 {
@@ -2816,7 +2849,12 @@ double FileOperations::progressFraction(int current, int total)
 
 bool FileOperations::isArchive(const QString &path)
 {
+#ifdef HYPRFM_NO_ARCHIVE
+    Q_UNUSED(path);
+    return false;
+#else
     return archiveKindForPath(path) != ArchiveKind::None;
+#endif
 }
 
 void FileOperations::pauseTransfer(int transferId)

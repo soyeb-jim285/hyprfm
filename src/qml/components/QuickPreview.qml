@@ -91,7 +91,7 @@ Item {
     }
 
     readonly property bool isDirectory: fileProps.isDir || false
-    readonly property bool isArchive: !isDirectory && fileOps.isArchive(filePath)
+    readonly property bool isArchive: fileOps.archiveEnabled && !isDirectory && fileOps.isArchive(filePath)
     readonly property bool isTrashUri: filePath.startsWith("trash:///")
     readonly property bool isRemoteUri: fileOps.isRemotePath(filePath)
     readonly property string _mime: fileProps.mimeType || ""

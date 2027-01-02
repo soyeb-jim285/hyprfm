@@ -31,6 +31,7 @@ use `-DBUILD_TESTS=OFF` when packaging.
 | `devices`, `recents` | Device list and mount actions, and recent-file history. |
 | `remote`, `cloud` | Network connection dialog and automatic rclone mounts. |
 | `bulk-rename`, `search` | Multiple-item rename and recursive search. Single-item rename and folder filtering remain usable. |
+| `archive` | Compression, automatic extraction, archive listing and password prompts. |
 
 ## Startup preferences
 

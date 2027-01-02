@@ -103,6 +103,21 @@ class TestFileOperations : public QObject
     }
 
 private slots:
+    void testArchiveDisabled()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath("sample.zip");
+        FileOperations ops(nullptr, false);
+        QVERIFY(!ops.archiveEnabled());
+        QCOMPARE(ops.compressFiles({path}, "zip"), -1);
+        QCOMPARE(ops.extractArchive(path, dir.path()), -1);
+        QVERIFY(ops.newExtractionFolder(path).isEmpty());
+        ops.cacheArchivePassword(path, "example");
+        QVERIFY(ops.archivePassword(path).isEmpty());
+        QVERIFY(QDir(dir.path()).isEmpty());
+    }
+
     void initTestCase()
     {
         QStandardPaths::setTestModeEnabled(true);

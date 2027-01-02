@@ -33,7 +33,7 @@ function(hyprfm_plugin_option key description default)
     endif()
 endfunction()
 set(hyprfm_plugins git disk-usage metadata terminal bulk-rename view-detailed view-miller
-    quick-preview recents devices cloud remote search thumbnails preview-pdf)
+    quick-preview recents devices cloud remote search thumbnails preview-pdf archive)
 foreach(id IN LISTS hyprfm_plugins)
     if(NOT id STREQUAL "terminal")
         string(MAKE_C_IDENTIFIER "${id}" key)

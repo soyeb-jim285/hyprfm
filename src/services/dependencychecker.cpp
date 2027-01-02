@@ -265,6 +265,26 @@ void DependencyChecker::populate()
     // Archive handling. Each shells out, and without the binary the matching
     // context-menu entry fails, so they belong in this list even though the
     // app runs fine otherwise.
+    if (m_plugins.contains("archive"))
+        populateArchives();
+    if (m_plugins.contains("git")) {
+        m_deps.append({
+            QStringLiteral("git"),
+            QStringLiteral("git"),
+            QStringLiteral("Show git status badges on files and folders."),
+            Kind::Tool, false, hasExecutable(QStringLiteral("git")),
+            {QStringLiteral("git")},
+            buildHints(QStringLiteral("git"))
+        });
+    }
+    if (m_plugins.contains("devices"))
+        populateDevices();
+    populateTrash();
+    populatePreviewTools();
+}
+
+void DependencyChecker::populateArchives()
+{
     m_deps.append({
         QStringLiteral("tar"),
         QStringLiteral("tar"),
@@ -314,21 +334,6 @@ void DependencyChecker::populate()
         })
     });
 
-    if (m_plugins.contains("git")) {
-        m_deps.append({
-            QStringLiteral("git"),
-            QStringLiteral("git"),
-            QStringLiteral("Show git status badges on files and folders."),
-            Kind::Tool, false, hasExecutable(QStringLiteral("git")),
-            {QStringLiteral("git")},
-            buildHints(QStringLiteral("git"))
-        });
-    }
-
-    if (m_plugins.contains("devices"))
-        populateDevices();
-    populateTrash();
-    populatePreviewTools();
 }
 
 void DependencyChecker::populateDevices()

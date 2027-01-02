@@ -1261,7 +1261,7 @@ FocusScope {
             readonly property string _mime: fileProps.mimeType || ""
             readonly property bool isRemoteUri: previewFilePath !== "" && fileOps.isRemotePath(previewFilePath)
             readonly property bool isTrashUri: previewFilePath.startsWith("trash:///")
-            readonly property bool isArchive: !previewIsDir && fileOps.isArchive(previewFilePath)
+            readonly property bool isArchive: fileOps.archiveEnabled && !previewIsDir && fileOps.isArchive(previewFilePath)
             readonly property bool isImage: !isRemoteUri && !previewIsDir && _mime.startsWith("image/")
             readonly property bool isSvg: isImage && _mime === "image/svg+xml"
             readonly property bool isVideo: !isRemoteUri && !previewIsDir && _mime.startsWith("video/")

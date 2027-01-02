@@ -17,7 +17,7 @@ class PreviewService : public QObject
     Q_PROPERTY(bool pdfPreviewAvailable READ pdfPreviewAvailable NOTIFY supportChanged)
 
 public:
-    explicit PreviewService(QObject *parent = nullptr, bool pdfEnabled = true);
+    explicit PreviewService(QObject *parent = nullptr, bool pdfEnabled = true, bool archiveEnabled = true);
     ~PreviewService() override;
 
     // Optional: when set, metadata is gathered in the same worker pass as the
@@ -99,5 +99,6 @@ private:
     // on the global pool.
     QThreadPool *m_pool = nullptr;
     const bool m_pdfEnabled;
+    const bool m_archiveEnabled;
     MetadataProvider *m_metadata = nullptr;
 };

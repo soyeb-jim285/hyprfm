@@ -587,10 +587,11 @@ QByteArray markdownToHtml(const QByteArray &markdown, QString *error)
 
 }
 
-PreviewService::PreviewService(QObject *parent, bool pdfEnabled)
+PreviewService::PreviewService(QObject *parent, bool pdfEnabled, bool archiveEnabled)
     : QObject(parent)
     , m_pool(new QThreadPool(this))
     , m_pdfEnabled(pdfEnabled)
+    , m_archiveEnabled(archiveEnabled)
 {
     // Two threads: one preview is in flight at a time, but a request that
     // hits loadArchivePreview's 10 s timeout must not delay the next one.
@@ -792,6 +793,8 @@ QVariantMap PreviewService::loadArchivePreview(const QString &path, int maxEntri
     result["error"] = QString();
     result["count"] = 0;
 
+    if (!m_archiveEnabled) return result;
+#ifndef HYPRFM_NO_ARCHIVE
     // Determine list command based on archive type
     // Reuse the same detection as fileoperations
     const QString lower = path.toLower();
@@ -875,6 +878,7 @@ QVariantMap PreviewService::loadArchivePreview(const QString &path, int maxEntri
     result["entries"] = entries;
     result["truncated"] = truncated;
     result["count"] = entries.size();
+#endif
     return result;
 }
 

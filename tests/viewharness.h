@@ -19,7 +19,9 @@ class FileOpsStub : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QStringList pendingTargetPaths READ pendingTargetPaths CONSTANT)
+    Q_PROPERTY(bool archiveEnabled READ archiveEnabled CONSTANT)
 public:
+    bool archiveEnabled() const { return true; }
     QStringList pendingTargetPaths() const { return {}; }
     Q_INVOKABLE bool isRemotePath(const QString &) const { return false; }
     Q_INVOKABLE bool isSlowPath(const QString &) const { return false; }

@@ -891,8 +891,7 @@ Item {
                 items.push({ text: "Copy Path", shortcut: "", action: "copypath", icon: "CopyPath" })
                 items.push({ separator: true })
 
-                // Compress submenu — always available for files/folders
-                if (!remoteContext) {
+                if (fileOps.archiveEnabled && !remoteContext) {
                     items.push({ text: "Compress", shortcut: "", action: "compress_toggle", isSubmenu: true, icon: "FolderArchive",
                         submenuItems: [
                             { text: "ZIP", shortcut: "", action: "compress_zip" },
@@ -907,7 +906,7 @@ Item {
                 }
 
                 // Extract option for archives
-                if (!remoteContext && !targetIsDir && fileOps.isArchive(targetPath)) {
+                if (fileOps.archiveEnabled && !remoteContext && !targetIsDir && fileOps.isArchive(targetPath)) {
                     items.push({ text: "Extract Here", shortcut: "", action: "extract", icon: "PackageOpen" })
                     items.push({ text: "Extract to New Folder", shortcut: "", action: "extract_folder", icon: "FolderArchive" })
                     items.push({ text: "Extract To\u2026", shortcut: "", action: "extract_to", icon: "Folder" })

@@ -1,0 +1,5 @@
+{
+    "id": "archive", "name": "Archives", "api": 1,
+    "scope": "process", "standard": true, "requires": [],
+    "provides": ["compress", "extract", "archive-preview"]
+}

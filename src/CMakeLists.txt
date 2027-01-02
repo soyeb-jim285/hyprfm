@@ -123,7 +123,6 @@ list(APPEND hyprfm_qml_module_args
         qml/views/FileGridView.qml
         qml/views/KineticWheelScroller.qml
         qml/components/ContextMenu.qml
-        qml/components/ArchivePasswordDialog.qml
         qml/components/ConfirmDialog.qml
         qml/components/QuillThemeBinding.qml
         qml/components/FileDropArea.qml
@@ -220,6 +219,10 @@ else()
 endif()
 optional_qml(hyprfm_preview_widgets qml/components/PreviewLoader.qml qml/components/CsvTable.qml)
 optional_qml(HYPRFM_REMOTE qml/components/RemoteConnectDialog.qml)
+optional_qml(HYPRFM_ARCHIVE qml/components/ArchivePasswordDialog.qml)
+if(NOT HYPRFM_ARCHIVE)
+    target_compile_definitions(hyprfm PRIVATE HYPRFM_NO_ARCHIVE)
+endif()
 optional_qml(HYPRFM_SEARCH qml/components/SearchBar.qml qml/components/FilterPanel.qml)
 optional_qml(HYPRFM_VIEW_DETAILED qml/views/FileDetailedView.qml qml/views/DetailedPane.qml)
 optional_qml(HYPRFM_VIEW_MILLER qml/views/FileMillerView.qml qml/views/MillerPane.qml)

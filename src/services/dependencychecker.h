@@ -41,7 +41,7 @@ public:
 
     explicit DependencyChecker(QObject *parent = nullptr,
                                QStringList plugins = {"git", "metadata", "cloud", "devices", "search",
-                                                      "preview-pdf", "thumbnails"});
+                                                      "preview-pdf", "thumbnails", "archive"});
 
     QVariantList dependencies() const;
     QVariantList missingDependencies() const;
@@ -62,6 +62,7 @@ private:
     void detectDistro();
     void populate();
     void populateDevices();
+    void populateArchives();
     void populateTrash();
     void populatePortableDevices();
     void populatePreviewTools();

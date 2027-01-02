@@ -28,7 +28,9 @@ class FileOperations : public QObject
     Q_PROPERTY(QStringList pendingTargetPaths READ pendingTargetPaths NOTIFY activeTransfersChanged)
 
 public:
-    explicit FileOperations(QObject *parent = nullptr);
+    explicit FileOperations(QObject *parent = nullptr, bool archiveEnabled = true);
+    Q_PROPERTY(bool archiveEnabled READ archiveEnabled CONSTANT)
+    bool archiveEnabled() const { return m_archiveEnabled; }
     ~FileOperations() override;
 
     bool busy() const;
@@ -197,6 +199,7 @@ private:
     ActiveTransfer *findTransfer(int id);
 
     QProcess *m_process = nullptr;
+    const bool m_archiveEnabled;
     bool m_busy = false;
     double m_progress = 0.0;
     QString m_statusText;

@@ -975,12 +975,13 @@ int main(int argc, char *argv[])
         config->saveBookmarks(bookmarks->paths(), bookmarks->names(), bookmarks->savedSplits());
     });
 
-    FileOperations *fileOps = new FileOperations(&app);
+    FileOperations *fileOps = new FileOperations(&app, plugins.enabled("archive"));
     UndoManager *undoManager = new UndoManager(fileOps, &app);
     ClipboardManager *clipboard = new ClipboardManager(&app);
     // DragHelper created after IconProvider below
 
-    PreviewService *previewService = new PreviewService(&app, plugins.enabled("preview-pdf"));
+    PreviewService *previewService = new PreviewService(&app, plugins.enabled("preview-pdf"),
+                                                       plugins.enabled("archive"));
     QObject *metadataExtractor = nullptr;
     QObject *diskUsageService = nullptr;
 #ifdef HYPRFM_DISK_USAGE

@@ -56,6 +56,14 @@ private:
     }
 
 private slots:
+    void testDisabledArchive()
+    {
+        PreviewService service(nullptr, true, false);
+        const auto result = service.loadArchivePreview("/missing.zip");
+        QVERIFY(result["error"].toString().isEmpty());
+        QCOMPARE(result["count"].toInt(), 0);
+    }
+
     void testDisabledPdfNeverStagesContent()
     {
         PreviewService service(nullptr, false);
