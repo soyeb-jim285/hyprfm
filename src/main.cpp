@@ -1329,7 +1329,8 @@ int main(int argc, char *argv[])
         if (!sessionWindow)
             return;
 
-        QJsonObject session;
+        // Preserve namespaced state from plugins absent in this build.
+        QJsonObject session = sessionData;
         session["tabs"] = sessionWindow->tabModel->saveSession();
         session["activeTab"] = sessionWindow->tabModel->activeIndex();
         session["gridColumns"] = sessionWindow->sessionState->gridColumns();

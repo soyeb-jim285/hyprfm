@@ -13,6 +13,47 @@ class TestConfigManager : public QObject
     Q_OBJECT
 
 private slots:
+    void testPartialUpdatesPreservePluginState()
+    {
+        QTemporaryDir dir;
+        QFile file(dir.filePath("config.toml"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("[plugins]\nprofile='minimal'\n[plugins.example]\nkey='opaque-value'\n"
+                   "[shortcuts]\n'example.action'='Ctrl+Alt+9'\nrename='F9'\n"
+                   "[list_view]\nextra='future-list'\n[miller_view]\nextra='future-miller'\n");
+        file.close();
+        ConfigManager config(file.fileName());
+        config.saveSettings({{"showHidden", true}});
+        config.saveShortcuts({});
+        config.saveListColumns({"name", "size"}, {});
+        config.saveMillerFractions(0.3, 0.4);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const auto saved = file.readAll();
+        for (const auto *value : {"minimal", "opaque-value", "example.action", "Ctrl+Alt+9",
+                                  "future-list", "future-miller"})
+            QVERIFY2(saved.contains(value), value);
+        QVERIFY(!saved.contains("F9"));
+    }
+
+    void testPartialUpdatesRejectMalformedConfig()
+    {
+        QTemporaryDir dir;
+        QFile file(dir.filePath("config.toml"));
+        ConfigManager config(file.fileName());
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        const QByteArray broken = "[plugins]\nenabled = ['git',";
+        file.write(broken);
+        file.close();
+        for (int i = 0; i < 4; ++i)
+            QTest::ignoreMessage(QtWarningMsg, "config.toml does not parse; settings not saved");
+        config.saveSettings({{"showHidden", true}});
+        config.saveShortcuts({});
+        config.saveListColumns({"name", "size"}, {});
+        config.saveMillerFractions(0.3, 0.4);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), broken);
+    }
+
     void testSplitBookmarkPositionSurvivesReload()
     {
         QTemporaryDir dir;

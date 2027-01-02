@@ -16,6 +16,21 @@
 
 namespace {
 
+// A failed parse must never turn a partial settings update into a new file.
+// Read before detaching the watcher so an external repair is still noticed.
+bool readForUpdate(const QString &path, toml::table &config)
+{
+    if (!QFile::exists(path))
+        return true;
+    try {
+        config = toml::parse_file(path.toStdString());
+        return true;
+    } catch (const toml::parse_error &) {
+        qWarning("config.toml does not parse; settings not saved");
+        return false;
+    }
+}
+
 // Write the document atomically: a crash or full disk mid-write must not
 // leave a truncated config.toml behind (the sample writer already does this).
 bool writeConfigDocument(const QString &path, const toml::table &config)
@@ -728,20 +743,21 @@ QVariantMap ConfigManager::millerFractions() const
 
 void ConfigManager::saveMillerFractions(double parent, double current)
 {
+    toml::table config;
+    if (!readForUpdate(m_configPath, config))
+        return;
     setMillerFractionsClamped(parent, current);
 
     const bool wasWatchingConfig = m_watcher.files().contains(m_configPath);
     if (wasWatchingConfig)
         m_watcher.removePath(m_configPath);
 
-    toml::table config;
-    if (QFile::exists(m_configPath)) {
-        try {
-            config = toml::parse_file(m_configPath.toStdString());
-        } catch (...) {}
-    }
-    config.insert_or_assign("miller_view", toml::table{{"parent_fraction", m_millerParent},
-                                                       {"current_fraction", m_millerCurrent}});
+    toml::table miller;
+    if (const auto *existing = config["miller_view"].as_table())
+        miller = *existing;
+    miller.insert_or_assign("parent_fraction", m_millerParent);
+    miller.insert_or_assign("current_fraction", m_millerCurrent);
+    config.insert_or_assign("miller_view", std::move(miller));
 
     writeConfigDocument(m_configPath, config);
 
@@ -1058,18 +1074,14 @@ QVariantMap ConfigManager::listColumnWidths() const { return m_listColumnWidths;
 
 void ConfigManager::saveListColumns(const QStringList &columns, const QVariantMap &widths)
 {
+    toml::table config;
+    if (!readForUpdate(m_configPath, config))
+        return;
     setListColumnsNormalized(columns, widths);
 
     const bool wasWatchingConfig = m_watcher.files().contains(m_configPath);
     if (wasWatchingConfig)
         m_watcher.removePath(m_configPath);
-
-    toml::table config;
-    if (QFile::exists(m_configPath)) {
-        try {
-            config = toml::parse_file(m_configPath.toStdString());
-        } catch (...) {}
-    }
 
     toml::array cols;
     for (const QString &c : m_listColumns)
@@ -1077,8 +1089,12 @@ void ConfigManager::saveListColumns(const QStringList &columns, const QVariantMa
     toml::table widthTable;
     for (auto it = m_listColumnWidths.constBegin(); it != m_listColumnWidths.constEnd(); ++it)
         widthTable.insert_or_assign(it.key().toStdString(), static_cast<int64_t>(it.value().toInt()));
-    config.insert_or_assign("list_view", toml::table{{"columns", std::move(cols)},
-                                                     {"column_widths", std::move(widthTable)}});
+    toml::table list;
+    if (const auto *existing = config["list_view"].as_table())
+        list = *existing;
+    list.insert_or_assign("columns", std::move(cols));
+    list.insert_or_assign("column_widths", std::move(widthTable));
+    config.insert_or_assign("list_view", std::move(list));
 
     writeConfigDocument(m_configPath, config);
 
@@ -1314,19 +1330,13 @@ QString ConfigManager::customActionShortcutProblems() const
 
 void ConfigManager::saveSettings(const QVariantMap &settings)
 {
-    if (settings.isEmpty())
+    toml::table config;
+    if (settings.isEmpty() || !readForUpdate(m_configPath, config))
         return;
 
     const bool wasWatchingConfig = m_watcher.files().contains(m_configPath);
     if (wasWatchingConfig)
         m_watcher.removePath(m_configPath);
-
-    toml::table config;
-    if (QFile::exists(m_configPath)) {
-        try {
-            config = toml::parse_file(m_configPath.toStdString());
-        } catch (...) {}
-    }
 
     toml::table general;
     if (auto existingGeneral = config["general"].as_table())
@@ -1729,22 +1739,21 @@ void ConfigManager::setFolderSort(const QString &path, const QString &sortBy,
 
 void ConfigManager::saveShortcuts(const QVariantMap &shortcuts)
 {
+    toml::table config;
+    if (!readForUpdate(m_configPath, config))
+        return;
     const bool wasWatchingConfig = m_watcher.files().contains(m_configPath);
     if (wasWatchingConfig)
         m_watcher.removePath(m_configPath);
 
-    toml::table config;
-    if (QFile::exists(m_configPath)) {
-        try {
-            config = toml::parse_file(m_configPath.toStdString());
-        } catch (...) {}
-    }
-
     m_shortcuts = s_defaultShortcuts;
 
     toml::table shortcutTable;
+    if (const auto *existing = config["shortcuts"].as_table())
+        shortcutTable = *existing;
     for (const auto &spec : kShortcutSpecs) {
         const QString action = QString::fromUtf8(spec.action);
+        shortcutTable.erase(action.toStdString());
         const QString defaultSequence = s_defaultShortcuts.value(action);
         const QString sequence = shortcuts.value(action, defaultSequence).toString().trimmed();
 
