@@ -188,7 +188,8 @@ Item {
 
     readonly property bool pdfPreviewAvailable: previewService.pdfPreviewAvailable
     readonly property bool thumbnailsEnabled: typeof activePluginIds === "undefined" || activePluginIds.indexOf("thumbnails") >= 0
-    readonly property bool videoPreviewAvailable: thumbnailsEnabled && runtimeFeatures.ffmpegAvailable
+    readonly property bool videoEnabled: thumbnailsEnabled && (typeof activePluginIds === "undefined" || activePluginIds.indexOf("preview-video") >= 0)
+    readonly property bool videoPreviewAvailable: videoEnabled && runtimeFeatures.ffmpegAvailable
     readonly property bool textHighlightAvailable: (typeof activePluginIds !== "undefined" &&
         activePluginIds.indexOf("preview-code") < 0) || runtimeFeatures.batAvailable
     readonly property string pdfImageSource: {
@@ -1225,7 +1226,7 @@ Item {
                                 text: root.isImage && !root.hasVisualPreview
                                     ? (root.imageEnabled ? "Thumbnails are disabled" : "Image previews are disabled")
                                     : root.isVideo && !root.videoPreviewAvailable
-                                    ? (root.thumbnailsEnabled ? runtimeFeatures.installHint("videoPreview") : "Thumbnails are disabled")
+                                    ? (root.videoEnabled ? runtimeFeatures.installHint("videoPreview") : "Video posters are disabled")
                                     : "Press Enter to open externally"
                                 color: Theme.subtext
                                 font.pointSize: Theme.fontSmall

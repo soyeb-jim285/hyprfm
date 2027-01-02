@@ -1082,7 +1082,7 @@ int main(int argc, char *argv[])
     auto *iconProvider = new IconProvider(config->iconTheme());
 #ifdef HYPRFM_THUMBNAILS
     if (plugins.enabled("thumbnails"))
-        engine.addImageProvider("thumbnail", new ThumbnailProvider);
+        engine.addImageProvider("thumbnail", new ThumbnailProvider(plugins.enabled("preview-video")));
 #endif
     engine.addImageProvider("icon", iconProvider);
 #ifdef HYPRFM_PREVIEW_PDF

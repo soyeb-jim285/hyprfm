@@ -1,4 +1,6 @@
 #include <QTest>
+#include <QCryptographicHash>
+#include <QScopeGuard>
 #include <QDir>
 #include <QFile>
 #include <QProcess>
@@ -71,6 +73,33 @@ private:
     }
 
 private slots:
+    void testDisabledVideoSkipsCachedPoster()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("movie.mp4");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        const auto uri = QUrl::fromLocalFile(path).toEncoded();
+        const auto cache = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation)
+            + "/thumbnails/normal/";
+        QVERIFY(QDir().mkpath(cache));
+        const auto frame = cache + QCryptographicHash::hash(uri, QCryptographicHash::Md5).toHex() + ".png";
+        QVERIFY(!QFile::exists(frame));
+        auto cleanup = qScopeGuard([frame] { QFile::remove(frame); });
+        QImage poster(32, 32, QImage::Format_ARGB32);
+        poster.fill(Qt::blue);
+        poster.setText("Thumb::MTime", QString::number(QFileInfo(path).lastModified().toSecsSinceEpoch()));
+        QVERIFY(poster.save(frame));
+        for (bool enabled : {true, false}) {
+            ThumbnailProvider provider(enabled);
+            std::unique_ptr<QQuickImageResponse> response(provider.requestImageResponse(path, QSize(64, 64)));
+            QSignalSpy done(response.get(), &QQuickImageResponse::finished);
+            QVERIFY(done.wait(5000));
+            QCOMPARE(response->errorString().isEmpty(), enabled);
+        }
+    }
+
     void testUnreadableImageReportsError()
     {
         QTemporaryDir dir;

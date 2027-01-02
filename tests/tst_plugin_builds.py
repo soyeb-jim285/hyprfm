@@ -38,12 +38,12 @@ if __name__ == "__main__":
                  ["archive", "bulk-rename", "cloud", "disk-usage", "git", "metadata",
                   "preview-pdf", "quick-preview", "remote", "search", "thumbnails",
                   "view-detailed", "view-miller", "preview-code", "preview-font", "preview-image",
-                  "preview-markdown", "preview-table", "preview-text"],
+                  "preview-markdown", "preview-table", "preview-text", "preview-video"],
                  {"QuickPreview", "FileDetailedView", "FileMillerView", "DetailedPane",
                   "MillerPane", "RemoteConnectDialog", "ArchivePasswordDialog",
                   "SearchBar", "FilterPanel", "BulkRenameDialog", "PreviewLoader", "CsvTable"})
         exercise(build, "minimal", ["-DHYPRFM_SIDEBAR=AUTO"], [], set())
         exercise(build, "minimal", ["-DHYPRFM_RECENTS=ON", "-DHYPRFM_PREVIEW_MARKDOWN=ON",
-                  "-DHYPRFM_QUICK_PREVIEW=ON"],
-                 ["recents", "sidebar", "preview-text", "preview-markdown", "quick-preview"],
+                  "-DHYPRFM_QUICK_PREVIEW=ON", "-DHYPRFM_THUMBNAILS=ON"],
+                 ["recents", "sidebar", "preview-text", "preview-markdown", "quick-preview", "thumbnails"],
                  {"Sidebar", "QuickPreview", "PreviewLoader"})

@@ -353,10 +353,16 @@ static QString folderIconPath(const QString &dir, const QString &theme, int size
 // ThumbnailResponse
 // ---------------------------------------------------------------------------
 
-ThumbnailResponse::ThumbnailResponse(const QString &id, const QSize &requestedSize)
+ThumbnailResponse::ThumbnailResponse(const QString &id, const QSize &requestedSize, bool videoEnabled)
     : m_id(sourcePathFromId(id))
     , m_requestedSize(requestedSize)
+#ifdef HYPRFM_NO_PREVIEW_VIDEO
+    , m_videoEnabled(false)
+#else
+    , m_videoEnabled(videoEnabled)
+#endif
 {
+    Q_UNUSED(videoEnabled);
     const int query = id.indexOf(QLatin1Char('?'));
     if (query >= 0) {
         for (const QString &param : id.mid(query + 1).split(QLatin1Char('&'))) {
@@ -390,6 +396,11 @@ void ThumbnailResponse::run()
         }
     }
 
+    // Disabling posters must suppress cached frames too.
+    if (!m_videoEnabled && isVideoFile(m_id)) {
+        finish();
+        return;
+    }
     QString cachePath;
     const bool cacheable = isCacheableLocalPath(m_id);
     if (cacheable) {
@@ -400,9 +411,12 @@ void ThumbnailResponse::run()
         }
     }
 
-    if (isVideoFile(m_id))
+#ifndef HYPRFM_NO_PREVIEW_VIDEO
+    if (m_videoEnabled && isVideoFile(m_id))
         generateVideoThumbnail();
-    else if (isSvgFile(m_id))
+    else
+#endif
+    if (isSvgFile(m_id))
         generateSvgThumbnail();
     else
         generateImageThumbnail();
@@ -522,6 +536,7 @@ void ThumbnailResponse::generateImageThumbnail()
     m_image = reader.read();
 }
 
+#ifndef HYPRFM_NO_PREVIEW_VIDEO
 void ThumbnailResponse::generateVideoThumbnail()
 {
     QSize targetSize = m_requestedSize.isValid() ? m_requestedSize : QSize(80, 80);
@@ -554,6 +569,7 @@ void ThumbnailResponse::generateVideoThumbnail()
 
     QFile::remove(tmpPath);
 }
+#endif
 
 QQuickTextureFactory *ThumbnailResponse::textureFactory() const
 {
@@ -576,5 +592,5 @@ QString ThumbnailResponse::errorString() const
 QQuickImageResponse *ThumbnailProvider::requestImageResponse(const QString &id,
                                                               const QSize &requestedSize)
 {
-    return new ThumbnailResponse(id, requestedSize);
+    return new ThumbnailResponse(id, requestedSize, m_videoEnabled);
 }

@@ -1,0 +1,5 @@
+{
+    "id": "preview-video", "name": "Video posters", "api": 1,
+    "scope": "process", "standard": true, "requires": ["thumbnails"],
+    "provides": ["video-poster"]
+}

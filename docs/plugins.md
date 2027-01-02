@@ -31,7 +31,8 @@ explicit options fail configuration.
 | `view-miller`, `view-detailed` | Optional views. Grid remains available when a saved view is missing. The picker supports Grid and Detailed. |
 | `terminal`, `git` | Ghostty terminal panel and per-pane Git status badges. External terminal launchers remain usable. |
 | `disk-usage`, `metadata` | Recursive size calculation and media metadata extraction. |
-| `quick-preview`, `preview-pdf`, `thumbnails` | Spacebar overlay, PDF renderer, and image, video and directory thumbnails. |
+| `quick-preview`, `preview-pdf`, `thumbnails` | Spacebar overlay, PDF renderer, and image and directory thumbnails. |
+| `preview-video` | FFmpeg video posters in file views and preview panels. Requires `thumbnails`. Media metadata remains independent. |
 | `sidebar`, `devices`, `recents`, `bookmarks` | Quick Access, device list, recent-file history, and bookmarks including saved splits. Each section requires the sidebar. Ordinary split panes work independently. |
 | `remote`, `cloud` | Network connection dialog and automatic rclone mounts. |
 | `bulk-rename`, `search` | Multiple-item rename and recursive search. Single-item rename and folder filtering remain usable. |
@@ -55,6 +56,9 @@ An explicit disable wins. A missing build dependency cannot be enabled by a
 setting. Malformed plugin policy disables optional modules; repair the file
 and restart. `--list-plugins` prints a JSON report without starting a window.
 `--safe-mode` skips community discovery and primary-instance handoff.
+
+If your minimal configuration previously enabled `thumbnails` for videos,
+enable `preview-video` too. Its dependency brings in thumbnails automatically.
 
 ## Community API 1: copy selected items
 

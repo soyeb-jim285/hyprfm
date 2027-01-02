@@ -215,7 +215,7 @@ void DependencyChecker::populate()
         });
     }
 
-    if (m_plugins.contains("thumbnails"))
+    if (m_plugins.contains("preview-video"))
         m_deps.append({
         QStringLiteral("ffmpeg"),
         QStringLiteral("FFmpeg"),

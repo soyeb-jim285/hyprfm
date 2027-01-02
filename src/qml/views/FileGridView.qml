@@ -544,7 +544,8 @@ GridView {
             && (delegateItem.hasPdfPreview
                 ? typeof activePluginIds === "undefined" || activePluginIds.indexOf("preview-pdf") >= 0
                 : (typeof activePluginIds === "undefined" || activePluginIds.indexOf("thumbnails") >= 0)
-                  && (delegateItem.isDir || delegateItem.hasImagePreview || delegateItem.hasVideoPreview))
+                  && (delegateItem.isDir || delegateItem.hasImagePreview || (delegateItem.hasVideoPreview
+                      && (typeof activePluginIds === "undefined" || activePluginIds.indexOf("preview-video") >= 0))))
 
         Image {
             id: thumbImg

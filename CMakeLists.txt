@@ -46,7 +46,7 @@ if(HYPRFM_WORKERS)
 endif()
 set(hyprfm_plugins git disk-usage metadata terminal bulk-rename view-detailed view-miller
     quick-preview recents devices cloud remote search thumbnails preview-pdf archive sidebar bookmarks
-    preview-text preview-markdown preview-code preview-table preview-font preview-image)
+    preview-text preview-markdown preview-code preview-table preview-font preview-image preview-video)
 foreach(id IN LISTS hyprfm_plugins)
     if(NOT id STREQUAL "terminal")
         string(MAKE_C_IDENTIFIER "${id}" key)

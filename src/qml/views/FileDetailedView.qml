@@ -1014,7 +1014,8 @@ FocusScope {
                                 && (detRow.hasPdfPreview
                                     ? typeof activePluginIds === "undefined" || activePluginIds.indexOf("preview-pdf") >= 0
                                     : (typeof activePluginIds === "undefined" || activePluginIds.indexOf("thumbnails") >= 0)
-                                      && (detRow.isDir || detRow.hasImagePreview || detRow.hasVideoPreview))
+                                      && (detRow.isDir || detRow.hasImagePreview || (detRow.hasVideoPreview
+                                          && (typeof activePluginIds === "undefined" || activePluginIds.indexOf("preview-video") >= 0))))
 
                             Image {
                                 anchors.fill: parent

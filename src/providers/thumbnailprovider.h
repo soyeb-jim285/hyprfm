@@ -12,7 +12,7 @@ class ThumbnailResponse : public QQuickImageResponse, public QRunnable
 {
     Q_OBJECT
 public:
-    ThumbnailResponse(const QString &id, const QSize &requestedSize);
+    ThumbnailResponse(const QString &id, const QSize &requestedSize, bool videoEnabled = true);
 
     void run() override;
     QQuickTextureFactory *textureFactory() const override;
@@ -33,6 +33,7 @@ private:
 
     QString m_id;
     QSize m_requestedSize;
+    const bool m_videoEnabled;
     QImage m_image;
     QString m_iconTheme;   // "theme=" in the id, for .directory Icon=<name>
     bool m_folderWithoutIcon = false;   // plain folder: empty, but not an error
@@ -41,6 +42,9 @@ private:
 class ThumbnailProvider : public QQuickAsyncImageProvider
 {
 public:
+    explicit ThumbnailProvider(bool videoEnabled = true) : m_videoEnabled(videoEnabled) {}
     QQuickImageResponse *requestImageResponse(const QString &id,
                                               const QSize &requestedSize) override;
+private:
+    const bool m_videoEnabled;
 };

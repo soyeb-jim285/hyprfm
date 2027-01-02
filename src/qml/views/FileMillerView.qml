@@ -856,7 +856,8 @@ FocusScope {
 
                             readonly property bool hasThumbnail: !fileOps.isRemotePath(currentDelegate.filePath) && !fileOps.isSlowPath(currentDelegate.filePath)
                                 && (typeof activePluginIds === "undefined" || activePluginIds.indexOf("thumbnails") >= 0)
-                                && (currentDelegate.isDir || currentDelegate.hasImagePreview || currentDelegate.hasVideoPreview)
+                                && (currentDelegate.isDir || currentDelegate.hasImagePreview || (currentDelegate.hasVideoPreview
+                                    && (typeof activePluginIds === "undefined" || activePluginIds.indexOf("preview-video") >= 0)))
 
                             Image {
                                 anchors.fill: parent
@@ -1269,7 +1270,8 @@ FocusScope {
             readonly property bool isPdf: !isRemoteUri && !previewIsDir && _mime === "application/pdf"
             readonly property bool pdfPreviewAvailable: previewService.pdfPreviewAvailable
             readonly property bool thumbnailsEnabled: typeof activePluginIds === "undefined" || activePluginIds.indexOf("thumbnails") >= 0
-            readonly property bool videoPreviewAvailable: thumbnailsEnabled && runtimeFeatures.ffmpegAvailable
+            readonly property bool videoEnabled: thumbnailsEnabled && (typeof activePluginIds === "undefined" || activePluginIds.indexOf("preview-video") >= 0)
+            readonly property bool videoPreviewAvailable: videoEnabled && runtimeFeatures.ffmpegAvailable
             readonly property bool textHighlightAvailable: (typeof activePluginIds !== "undefined" &&
                 activePluginIds.indexOf("preview-code") < 0) || runtimeFeatures.batAvailable
             readonly property bool imageEnabled: typeof activePluginIds === "undefined" || activePluginIds.indexOf("preview-image") >= 0
@@ -2052,7 +2054,7 @@ FocusScope {
                             text: previewColumn.isImage && !previewColumn.hasVisualPreview
                                 ? (previewColumn.imageEnabled ? "Thumbnails are disabled" : "Image previews are disabled")
                                 : previewColumn.isVideo && !previewColumn.videoPreviewAvailable
-                                ? (previewColumn.thumbnailsEnabled ? runtimeFeatures.installHint("videoPreview") : "Thumbnails are disabled")
+                                ? (previewColumn.videoEnabled ? runtimeFeatures.installHint("videoPreview") : "Video posters are disabled")
                                 : (typeof activePluginIds === "undefined" || activePluginIds.indexOf("quick-preview") >= 0)
                                   ? "Open Quick Preview for a larger preview surface." : "Open externally to view this file."
                             color: Theme.subtext
