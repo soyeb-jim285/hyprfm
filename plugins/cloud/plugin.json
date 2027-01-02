@@ -1,0 +1,4 @@
+{
+    "id": "cloud", "name": "Rclone mounts", "api": 1,
+    "scope": "process", "standard": true, "requires": [], "provides": ["cloud-mount"]
+}

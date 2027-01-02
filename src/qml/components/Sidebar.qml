@@ -155,6 +155,7 @@ Rectangle {
                     // Entries the user hid via the sidebar context menu or
                     // Settings → Layout collapse away entirely.
                     visible: config.hiddenQuickAccess.indexOf(model.name) < 0
+                        && (model.name !== "Recents" || !!recentFiles)
                         && (!root.filePickerMode || ["Recents", "Trash", "Network"].indexOf(model.name) < 0)
 
                     readonly property string resolvedPath: {

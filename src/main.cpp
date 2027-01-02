@@ -963,8 +963,16 @@ int main(int argc, char *argv[])
     if (plugins.enabled("disk-usage"))
         diskUsageService = new DiskUsageService(&app);
 #endif
-    RemoteAccessService *remoteAccessService = new RemoteAccessService(&app);
-    RcloneService *rcloneService = new RcloneService(&app);
+    QObject *remoteAccessService = nullptr;
+    QObject *rcloneService = nullptr;
+#ifdef HYPRFM_REMOTE
+    if (plugins.enabled("remote"))
+        remoteAccessService = new RemoteAccessService(&app);
+#endif
+#ifdef HYPRFM_CLOUD
+    if (plugins.enabled("cloud"))
+        rcloneService = new RcloneService(&app);
+#endif
     RuntimeFeaturesService *runtimeFeatures = new RuntimeFeaturesService(&app);
     config->setShowWindowControlsDefault(runtimeFeatures->useIntegratedWindowControls());
 
@@ -978,11 +986,16 @@ int main(int argc, char *argv[])
     // Connect lastWindowClosed to quit
     QObject::connect(&app, &QGuiApplication::lastWindowClosed, &app, &QGuiApplication::quit);
 
-    // Create RecentFilesModel
-    RecentFilesModel *recentFiles = new RecentFilesModel(configDir + "/recents.json", &app);
-
-    // Create DeviceModel
-    DeviceModel *devices = new DeviceModel(&app, true);
+    QObject *recentFiles = nullptr;
+    QObject *devices = nullptr;
+#ifdef HYPRFM_RECENTS
+    if (plugins.enabled("recents"))
+        recentFiles = new RecentFilesModel(configDir + "/recents.json", &app);
+#endif
+#ifdef HYPRFM_DEVICES
+    if (plugins.enabled("devices"))
+        devices = new DeviceModel(&app, true);
+#endif
 
     // Aggregate runtime tools + compile-time features + DBus services for the
     // in-app MissingDependenciesDialog. Replaces the older hand-rolled

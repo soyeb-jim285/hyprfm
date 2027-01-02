@@ -423,6 +423,9 @@ if(NOT Python3_Interpreter_FOUND)
     return()
 endif()
 set(HYPRFM_PORTAL_TEST_PYTHON ${Python3_EXECUTABLE})
+get_target_property(compiled_plugins hyprfm HYPRFM_COMPILED_PLUGINS)
+add_test(NAME tst_plugin_profiles COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tst_plugin_profiles.py $<TARGET_FILE:hyprfm> ${compiled_plugins})
 add_test(NAME tst_filepicker_startup
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tst_filepicker_startup.py $<TARGET_FILE:hyprfm>)
 set_tests_properties(tst_filepicker_startup PROPERTIES TIMEOUT 15)

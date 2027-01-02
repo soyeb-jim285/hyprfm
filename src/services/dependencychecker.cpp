@@ -466,7 +466,8 @@ void DependencyChecker::populate()
     });
 
     // ── DBus services ─────────────────────────────────────────────────────
-    m_deps.append({
+    if (m_plugins.contains("devices"))
+        m_deps.append({
         QStringLiteral("udisks2"),
         QStringLiteral("UDisks2 service"),
         QStringLiteral("Detect, mount, and unmount storage devices."),
@@ -550,7 +551,8 @@ void DependencyChecker::populate()
         buildFeatureHint(QStringLiteral("kwindowsystem"))
     });
 
-    m_deps.append({
+    if (m_plugins.contains("cloud"))
+        m_deps.append({
         QStringLiteral("rclone"),
         QStringLiteral("rclone"),
         QStringLiteral("Mount cloud storage services (Google Drive, OneDrive, etc.)."),

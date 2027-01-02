@@ -117,11 +117,11 @@ class TestMainWindow : public QObject
             auto *metadataExtractor = omitServices ? nullptr : new MetadataExtractor(&owner);
             previewService->setMetadataExtractor(metadataExtractor);   // as main.cpp does
             auto *diskUsageService = omitServices ? nullptr : new DiskUsageService(&owner);
-            auto *remoteAccessService = new RemoteAccessService(&owner);
-            auto *rcloneService = new RcloneService(&owner);
+            auto *remoteAccessService = omitServices ? nullptr : new RemoteAccessService(&owner);
+            auto *rcloneService = omitServices ? nullptr : new RcloneService(&owner);
             auto *runtimeFeatures = new RuntimeFeaturesService(&owner);
-            auto *recentFiles = new RecentFilesModel(configDir + "/recents.json", &owner);
-            auto *devices = new DeviceModel(&owner, true);
+            auto *recentFiles = omitServices ? nullptr : new RecentFilesModel(configDir + "/recents.json", &owner);
+            auto *devices = omitServices ? nullptr : new DeviceModel(&owner, true);
             auto *dependencies = new DependencyChecker(&owner);
             sessionState = new SessionState(&owner);
             auto *iconProvider = new IconProvider(config->iconTheme());
@@ -597,6 +597,10 @@ private slots:
         QVERIFY(!app.item("viewModeButton_miller"));
         QVERIFY(!app.item("viewModeButton_detailed"));
         QVERIFY(!app.window->property("quickPreviewEnabled").toBool());
+        QVERIFY(QMetaObject::invokeMethod(app.window, "openRecents"));
+        QVERIFY(!app.window->property("isRecentsView").toBool());
+        QVERIFY(QMetaObject::invokeMethod(app.window, "openRemoteConnectDialog"));
+        QVERIFY(!app.window->property("remoteConnectDialog").value<QObject *>());
         QTemporaryDir files;
         QFile file(files.filePath("sample.txt"));
         QVERIFY(file.open(QIODevice::WriteOnly));

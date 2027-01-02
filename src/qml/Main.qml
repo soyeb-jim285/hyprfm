@@ -474,7 +474,9 @@ ApplicationWindow {
     }
 
     function openRemoteConnectDialog() {
+        if (!remoteAccessService) return
         remoteConnectDialogLoader.active = true
+        if (!root.remoteConnectDialog) return
         root.remoteConnectDialog.resetForm()
         root.remoteConnectDialog.open()
     }
@@ -540,6 +542,7 @@ ApplicationWindow {
     }
 
     function openRecents() {
+        if (!recentFiles) return
         root.clearPaneSearch(activePane)
         root.setPaneRecents(activePane, true)
         root.scheduleActivePaneFocus()
@@ -749,7 +752,7 @@ ApplicationWindow {
     }
 
     function ensureMountedAndRun(path, callback) {
-        if (rcloneService.isRclonePath(path)) {
+        if (rcloneService && rcloneService.isRclonePath(path)) {
             var remote = rcloneService.getRemoteNameFromPath(path)
             if (!rcloneService.isMounted(remote)) {
                 pendingCloudCallbacks.push({ remote: remote, callback: callback })
@@ -1385,8 +1388,10 @@ ApplicationWindow {
     }
 
     function openBulkRenameDialog(paths) {
-        if (typeof activePluginIds !== "undefined" && activePluginIds.indexOf("bulk-rename") < 0)
+        if (typeof activePluginIds !== "undefined" && activePluginIds.indexOf("bulk-rename") < 0) {
+            toast.show("Bulk rename is unavailable. Select one file to rename.", "info")
             return
+        }
         if (!paths || paths.length < 2)
             return
 
@@ -1632,11 +1637,8 @@ ApplicationWindow {
         anchors.fill: parent
         z: 1000
         active: false
-        sourceComponent: Component {
-            RemoteConnectDialog {
-                onConnected: (uri) => root.navigateActivePaneTo(uri)
-            }
-        }
+        source: Qt.resolvedUrl("components/RemoteConnectDialog.qml")
+        onLoaded: item.connected.connect(root.navigateActivePaneTo)
     }
     readonly property var remoteConnectDialog: remoteConnectDialogLoader.item
 
@@ -3305,7 +3307,7 @@ ApplicationWindow {
                         onClicked: {
                             runDialog.close()
                             fileOps.openFile(root.runCandidatePath)
-                            recentFiles.addRecent(root.runCandidatePath)
+                            if (recentFiles) recentFiles.addRecent(root.runCandidatePath)
                         }
                     }
                     Q.Button {
@@ -4109,7 +4111,7 @@ ApplicationWindow {
             root.trackArchiveExtraction(pane, filePath, dest, fileOps.archivePassword(filePath))
         } else {
             fileOps.openFiles(root.launchSelection(filePath))
-            recentFiles.addRecent(filePath)
+            if (recentFiles) recentFiles.addRecent(filePath)
         }
     }
 
@@ -4775,7 +4777,7 @@ ApplicationWindow {
                 root.navigateActivePaneTo(path)
             } else {
                 fileOps.openFile(path)
-                recentFiles.addRecent(path)
+                if (recentFiles) recentFiles.addRecent(path)
             }
         }
         function onUnlockArchiveRequested(path, retry) {

@@ -39,7 +39,8 @@ public:
         QVariantMap installHints;// distroId → install command (plus "generic")
     };
 
-    explicit DependencyChecker(QObject *parent = nullptr, QStringList plugins = {"git", "metadata"});
+    explicit DependencyChecker(QObject *parent = nullptr,
+                               QStringList plugins = {"git", "metadata", "cloud", "devices"});
 
     QVariantList dependencies() const;
     QVariantList missingDependencies() const;

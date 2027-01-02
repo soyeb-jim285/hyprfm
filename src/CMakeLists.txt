@@ -14,15 +14,11 @@ set(HYPRFM_SOURCES
     models/tablistmodel.cpp
     models/bookmarkmodel.cpp
     models/filesystemmodel.cpp
-    models/devicemodel.cpp
-    models/recentfilesmodel.cpp
     models/searchresultsmodel.cpp
     models/searchproxymodel.cpp
     services/searchservice.cpp
     services/undomanager.cpp
     services/previewservice.cpp
-    services/remoteaccessservice.cpp
-    services/rcloneservice.cpp
     services/runtimefeaturesservice.cpp
     services/dependencychecker.cpp
     plugins/filestatusprovider.h
@@ -48,9 +44,11 @@ foreach(id IN LISTS hyprfm_plugins)
     endif()
 endforeach()
 list(JOIN builtins "," builtin_ids)
+set_property(TARGET hyprfm PROPERTY HYPRFM_COMPILED_PLUGINS "${builtins}")
 target_compile_definitions(hyprfm PRIVATE HYPRFM_BUILTINS="${builtin_ids}")
 qt_add_resources(hyprfm "plugin_manifests" PREFIX "/" BASE "${PROJECT_SOURCE_DIR}" FILES ${builtin_manifests})
-set_source_files_properties(plugins/pluginregistry.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+set_source_files_properties(plugins/pluginregistry.cpp providers/thumbnailprovider.cpp
+    PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 
 if(HYPRFM_TERMINAL)
     set(terminal_panel "${PROJECT_SOURCE_DIR}/plugins/terminal/TerminalPanel.qml")
@@ -131,7 +129,6 @@ list(APPEND hyprfm_qml_module_args
         qml/components/ArchivePasswordDialog.qml
         qml/components/ConfirmDialog.qml
         qml/components/QuillThemeBinding.qml
-        qml/components/RemoteConnectDialog.qml
         qml/components/PreviewLoader.qml
         qml/components/FileDropArea.qml
         qml/components/CsvTable.qml
@@ -223,6 +220,7 @@ macro(optional_qml option_name)
 endmacro()
 optional_qml(HYPRFM_BULK_RENAME qml/components/BulkRenameDialog.qml)
 optional_qml(HYPRFM_QUICK_PREVIEW qml/components/QuickPreview.qml)
+optional_qml(HYPRFM_REMOTE qml/components/RemoteConnectDialog.qml)
 optional_qml(HYPRFM_VIEW_DETAILED qml/views/FileDetailedView.qml qml/views/DetailedPane.qml)
 optional_qml(HYPRFM_VIEW_MILLER qml/views/FileMillerView.qml qml/views/MillerPane.qml)
 qt_add_qml_module(hyprfm ${hyprfm_qml_module_args})
