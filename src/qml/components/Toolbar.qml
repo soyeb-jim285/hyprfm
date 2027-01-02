@@ -131,7 +131,8 @@ Rectangle {
             HoverRect {
                 id: sidebarReveal
                 objectName: "sidebarToggleButton"
-                readonly property bool shown: !root.sidebarVisible || config.sidebarHeader === "none"
+                readonly property bool shown: (typeof activePluginIds === "undefined" ||
+                    activePluginIds.indexOf("sidebar") >= 0) && (!root.sidebarVisible || config.sidebarHeader === "none")
                 readonly property real reservedWidth: shown ? Theme.controlSize + 4 : 0
 
                 width: Theme.controlSize

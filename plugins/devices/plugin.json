@@ -1,4 +1,4 @@
 {
     "id": "devices", "name": "Storage devices", "api": 1,
-    "scope": "process", "standard": true, "requires": [], "provides": ["device-list"]
+    "scope": "process", "standard": true, "requires": ["sidebar"], "provides": ["device-list"]
 }

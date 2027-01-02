@@ -21,15 +21,18 @@ def check(binary, expected):
         manifests = {json.loads(p.read_text())["id"] for p in
                      Path(__file__).resolve().parents[1].glob("plugins/*/plugin.json")}
         assert {entry["id"] for entry in default["plugins"]} == manifests
+        dependencies = {p["id"]: set(p["requires"]) for p in default["plugins"]}
+        def available(ids):
+            return {p for p in ids if dependencies[p] <= ids}
         assert set(default["activationOrder"]) == expected, default
         config.parent.mkdir(exist_ok=True)
         config.write_text("[plugins]\nprofile='minimal'\n")
         assert not plan()["activationOrder"]
         for plugin in sorted(expected):
             config.write_text(f"[plugins]\nprofile='minimal'\nenabled=['{plugin}']\n")
-            assert plan()["activationOrder"] == [plugin]
+            assert set(plan()["activationOrder"]) == available(({plugin} | dependencies[plugin]) & expected)
             config.write_text(f"[plugins]\nprofile='full'\ndisabled=['{plugin}']\n")
-            assert set(plan()["activationOrder"]) == expected - {plugin}
+            assert set(plan()["activationOrder"]) == available(expected - {plugin})
             assert not plan("--safe-mode")["activationOrder"]
         config.write_text("[plugins]\ndisabled=[")
         assert plan()["safeMode"]

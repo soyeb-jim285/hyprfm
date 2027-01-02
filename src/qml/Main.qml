@@ -137,8 +137,8 @@ ApplicationWindow {
         }
 
         function onConfigChanged() {
-            root.sidebarVisible = config.sidebarVisible && !root.windowTooNarrowForSidebar
-            root.sidebarWaitingForWidth = config.sidebarVisible && root.windowTooNarrowForSidebar
+            root.sidebarVisible = root.sidebarAvailable && config.sidebarVisible && !root.windowTooNarrowForSidebar
+            root.sidebarWaitingForWidth = root.sidebarAvailable && config.sidebarVisible && root.windowTooNarrowForSidebar
             root.sidebarWidth = config.sidebarWidth
             // Re-resolve sort in case the default or remember toggle changed.
             if (tabModel.activeTab) {
@@ -173,7 +173,10 @@ ApplicationWindow {
     }
 
     // ── Sidebar visibility (local property; config.sidebarVisible is read-only) ─
-    property bool sidebarVisible: config.sidebarVisible
+    readonly property bool sidebarAvailable: typeof activePluginIds === "undefined" ||
+                                             activePluginIds.indexOf("sidebar") >= 0
+    property bool sidebarVisible: sidebarAvailable && config.sidebarVisible
+    readonly property var sidebarPanel: sidebarLoader.item
     property int sidebarWidth: config.sidebarWidth
 
     // Below sidebar_auto_hide_width the sidebar folds away by itself, and comes
@@ -203,6 +206,7 @@ ApplicationWindow {
     // rule, so the sidebar stays as the user left it until they cross the
     // threshold again.
     function toggleSidebar() {
+        if (!sidebarAvailable) return
         root.sidebarVisible = !root.sidebarVisible
         root.sidebarWaitingForWidth = false
     }
@@ -703,7 +707,7 @@ ApplicationWindow {
             && !(root.settingsPanel && root.settingsPanel.visible)
             && !(root.shortcutsDialog && root.shortcutsDialog.visible)
             && !root.isShown(root.renameDialog)
-            && sidebarPanel.renamingBookmarkIndex < 0
+            && (!sidebarPanel || sidebarPanel.renamingBookmarkIndex < 0)
             && !root.isShown(root.newFolderDialog)
             && !root.isShown(root.newFileDialog)
             && !root.isShown(root.conflictDialog)
@@ -1658,7 +1662,7 @@ ApplicationWindow {
                 objectName: "settingsPanel"
                 transientParent: root
                 currentShowHidden: fsModel.showHidden
-                currentSidebarVisible: root.sidebarVisible
+                currentSidebarVisible: root.sidebarAvailable ? root.sidebarVisible : config.sidebarVisible
                 currentSidebarWidth: root.sidebarWidth
                 onRemoteConnectRequested: root.openRemoteConnectDialog()
                 onKeyboardShortcutsRequested: root.openKeyboardShortcutsDialog()
@@ -3723,6 +3727,7 @@ ApplicationWindow {
     // Toggle sidebar
     Shortcut {
         sequence: config.shortcutMap["toggle_sidebar"]
+        enabled: root.sidebarAvailable
         onActivated: root.toggleSidebar()
     }
 
@@ -4248,29 +4253,34 @@ ApplicationWindow {
                     NumberAnimation { duration: Theme.animDuration; easing.type: Theme.animEasingTransition; easing.bezierCurve: Theme.animBezierCurve }
                 }
 
-                Sidebar {
-                    id: sidebarPanel
-                    objectName: "sidebarPanel"
+                Loader {
+                    id: sidebarLoader
+                    active: root.sidebarAvailable
+                    source: Qt.resolvedUrl("components/Sidebar.qml")
                     width: root.sidebarWidth
                     height: parent.height
-                    tooltipLayer: sidebarTooltipLayer
-                    currentPath: panePath(activePane)
-                    activeSplitVisible: root.activeSplitUnsaved
-                    activeSplitPrimaryPath: tabModel.activeTab ? tabModel.activeTab.currentPath : ""
-                    activeSplitSecondaryPath: tabModel.activeTab ? tabModel.activeTab.secondaryCurrentPath : ""
-                    activeSplitHorizontal: root.isSplitHorizontal
-                    trashPath: root.unifiedTrashPath
-                    isRecentsView: root.isRecentsView
-                    onBookmarkClicked: path => root.navigateActivePaneTo(path)
-                    onSavedSplitClicked: (split) => {
-                        root.restoreSavedSplit(split)
+                    onLoaded: {
+                        item.objectName = "sidebarPanel"
+                        item.tooltipLayer = sidebarTooltipLayer
+                        item.currentPath = Qt.binding(() => root.panePath(root.activePane))
+                        item.activeSplitVisible = Qt.binding(() => root.activeSplitUnsaved)
+                        item.activeSplitPrimaryPath = Qt.binding(() => tabModel.activeTab ? tabModel.activeTab.currentPath : "")
+                        item.activeSplitSecondaryPath = Qt.binding(() => tabModel.activeTab ? tabModel.activeTab.secondaryCurrentPath : "")
+                        item.activeSplitHorizontal = Qt.binding(() => root.isSplitHorizontal)
+                        item.trashPath = Qt.binding(() => root.unifiedTrashPath)
+                        item.isRecentsView = Qt.binding(() => root.isRecentsView)
                     }
-                    onSaveActiveSplitRequested: (index) => root.saveCurrentSplit(index)
-                    onRenamingBookmarkIndexChanged: {
-                        if (renamingBookmarkIndex < 0)
+                }
+                Connections {
+                    target: sidebarLoader.item
+                    function onBookmarkClicked(path) { root.navigateActivePaneTo(path) }
+                    function onSavedSplitClicked(split) { root.restoreSavedSplit(split) }
+                    function onSaveActiveSplitRequested(index) { root.saveCurrentSplit(index) }
+                    function onRenamingBookmarkIndexChanged() {
+                        if (sidebarLoader.item.renamingBookmarkIndex < 0)
                             root.scheduleActivePaneFocus()
                     }
-                    onSidebarContextMenuRequested: (item, position) => {
+                    function onSidebarContextMenuRequested(item, position) {
                         sidebarContextMenuLoader.active = true
                         const menu = root.sidebarContextMenu
                         menu.sidebarItem = item
@@ -4284,9 +4294,9 @@ ApplicationWindow {
                         menu.selectedFolderPaths = []
                         menu.popup(position.x, position.y)
                     }
-                    onRecentsClicked: root.openRecents()
-                    onCollapseClicked: root.toggleSidebar()
-                    onFeatureHintRequested: (message) => toast.show(message, "info")
+                    function onRecentsClicked() { root.openRecents() }
+                    function onCollapseClicked() { root.toggleSidebar() }
+                    function onFeatureHintRequested(message) { toast.show(message, "info") }
                 }
 
                 MouseArea {

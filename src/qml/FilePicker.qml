@@ -25,7 +25,9 @@ Window {
     property string viewMode: config.defaultView === "grid" ||
         (typeof availableViews !== "undefined" && availableViews.indexOf("detailed") < 0)
         ? "grid" : "detailed"
-    property bool sidebarVisible: true
+    readonly property bool sidebarAvailable: typeof activePluginIds === "undefined" ||
+                                             activePluginIds.indexOf("sidebar") >= 0
+    property bool sidebarVisible: sidebarAvailable
     property var selectedPaths: []
     property var history: []    // seeded once below; a binding would rewrite it on navigation
     property int historyIndex: 0
@@ -115,16 +117,20 @@ Window {
                 LayoutMirroring.enabled: config.sidebarPosition === "right"
                 LayoutMirroring.childrenInherit: false
 
-                Components.Sidebar {
-                    objectName: "pickerSidebar"
+                Loader {
+                    active: root.sidebarAvailable
+                    source: Qt.resolvedUrl("components/Sidebar.qml")
                     Layout.preferredWidth: 176
                     Layout.fillHeight: true
                     visible: root.sidebarVisible && root.width >= 700
-                    filePickerMode: true
-                    currentPath: fsModel.rootPath
-                    onBookmarkClicked: path => root.navigate(path)
-                    onSavedSplitClicked: split => root.navigate(split.primaryPath)
-                    onCollapseClicked: root.sidebarVisible = false
+                    onLoaded: {
+                        item.objectName = "pickerSidebar"
+                        item.filePickerMode = true
+                        item.currentPath = Qt.binding(() => fsModel.rootPath)
+                        item.bookmarkClicked.connect(path => root.navigate(path))
+                        item.savedSplitClicked.connect(split => root.navigate(split.primaryPath))
+                        item.collapseClicked.connect(() => { root.sidebarVisible = false })
+                    }
                 }
 
                 ColumnLayout {

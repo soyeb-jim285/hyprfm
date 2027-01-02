@@ -62,6 +62,8 @@ Window {
 
     property bool currentShowHidden: false
     property bool currentSidebarVisible: true
+    readonly property bool sidebarAvailable: typeof activePluginIds === "undefined" ||
+                                             activePluginIds.indexOf("sidebar") >= 0
     property int currentSidebarWidth: 200
 
     property var themeOptions: []
@@ -915,6 +917,7 @@ Window {
             Q.Toggle {
                 Layout.fillWidth: true
                 label: "Show sidebar"
+                visible: root.sidebarAvailable
                 checked: root.draftSidebarVisible
                 onToggled: (value) => {
                     root.draftSidebarVisible = value
@@ -926,6 +929,7 @@ Window {
                 Layout.fillWidth: true
                 readonly property var values: ["name", "logo", "button", "none"]
                 label: "Sidebar header"
+                visible: root.sidebarAvailable
                 enabled: root.draftSidebarVisible
                 model: ["App name", "Logo", "Collapse button only", "None (button in toolbar)"]
                 currentIndex: Math.max(0, values.indexOf(root.draftSidebarHeader))
@@ -938,6 +942,7 @@ Window {
             Q.Toggle {
                 Layout.fillWidth: true
                 label: "Sidebar on right"
+                visible: root.sidebarAvailable
                 enabled: root.draftSidebarVisible
                 checked: root.draftSidebarPosition === "right"
                 onToggled: (value) => {
@@ -949,6 +954,7 @@ Window {
             Q.Slider {
                 Layout.fillWidth: true
                 label: "Sidebar width"
+                visible: root.sidebarAvailable
                 from: 160
                 to: 480
                 stepSize: 10
@@ -964,6 +970,7 @@ Window {
             Q.Toggle {
                 Layout.fillWidth: true
                 label: "Hide sidebar in narrow windows"
+                visible: root.sidebarAvailable
                 checked: root.draftSidebarAutoHideWidth > 0
                 onToggled: (value) => {
                     root.draftSidebarAutoHideWidth = value ? root.defaultSidebarAutoHideWidth : 0
@@ -974,6 +981,7 @@ Window {
             Q.Slider {
                 Layout.fillWidth: true
                 label: "Hide below window width"
+                visible: root.sidebarAvailable
                 from: 320
                 to: 2000
                 stepSize: 20
@@ -1066,6 +1074,7 @@ Window {
 
             Text {
                 text: "Quick Access"
+                visible: root.sidebarAvailable
                 color: Theme.accent
                 font.pointSize: Theme.fontSmall
                 font.bold: true
@@ -1074,7 +1083,7 @@ Window {
             }
 
             Repeater {
-                model: root.quickAccessNames
+                model: root.sidebarAvailable ? root.quickAccessNames : []
 
                 Q.Toggle {
                     Layout.fillWidth: true

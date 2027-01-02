@@ -1,4 +1,4 @@
 {
     "id": "recents", "name": "Recent files", "api": 1,
-    "scope": "process", "standard": true, "requires": [], "provides": ["recent-files"]
+    "scope": "process", "standard": true, "requires": ["sidebar"], "provides": ["recent-files"]
 }

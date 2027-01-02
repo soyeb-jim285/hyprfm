@@ -1,0 +1,4 @@
+{
+    "id": "sidebar", "name": "Navigation sidebar", "api": 1,
+    "scope": "window", "standard": true, "requires": [], "provides": ["navigation-panel"]
+}

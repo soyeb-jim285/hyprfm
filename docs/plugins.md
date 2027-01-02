@@ -22,13 +22,17 @@ underscores and prefix `HYPRFM_`. For example, `preview-pdf` becomes
 `HYPRFM_PREVIEW_PDF`. Test targets can still compile excluded source files;
 use `-DBUILD_TESTS=OFF` when packaging.
 
+An explicitly enabled sidebar section pulls in the sidebar when it is set
+to `AUTO`. Disabling the sidebar removes automatic sections. Contradictory
+explicit options fail configuration.
+
 | IDs | What they control |
 | --- | --- |
 | `view-miller`, `view-detailed` | Optional views. Grid remains available when a saved view is missing. The picker supports Grid and Detailed. |
 | `terminal`, `git` | Ghostty terminal panel and per-pane Git status badges. External terminal launchers remain usable. |
 | `disk-usage`, `metadata` | Recursive size calculation and media metadata extraction. |
 | `quick-preview`, `preview-pdf`, `thumbnails` | Spacebar overlay, PDF renderer, and image, video and directory thumbnails. |
-| `devices`, `recents` | Device list and mount actions, and recent-file history. |
+| `sidebar`, `devices`, `recents` | Navigation panel, device list and recent-file history. Devices and Recents require the sidebar. |
 | `remote`, `cloud` | Network connection dialog and automatic rclone mounts. |
 | `bulk-rename`, `search` | Multiple-item rename and recursive search. Single-item rename and folder filtering remain usable. |
 | `archive` | Compression, automatic extraction, archive listing and password prompts. |

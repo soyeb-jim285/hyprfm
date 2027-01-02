@@ -115,7 +115,6 @@ list(APPEND hyprfm_qml_module_args
         qml/theme/Theme.qml
         qml/components/StatusBar.qml
         qml/components/OperationsBar.qml
-        qml/components/Sidebar.qml
         qml/components/Breadcrumb.qml
         qml/components/Toolbar.qml
         qml/components/HoverRect.qml
@@ -219,6 +218,7 @@ else()
 endif()
 optional_qml(hyprfm_preview_widgets qml/components/PreviewLoader.qml qml/components/CsvTable.qml)
 optional_qml(HYPRFM_REMOTE qml/components/RemoteConnectDialog.qml)
+optional_qml(HYPRFM_SIDEBAR qml/components/Sidebar.qml)
 optional_qml(HYPRFM_ARCHIVE qml/components/ArchivePasswordDialog.qml)
 if(NOT HYPRFM_ARCHIVE)
     target_compile_definitions(hyprfm PRIVATE HYPRFM_NO_ARCHIVE)

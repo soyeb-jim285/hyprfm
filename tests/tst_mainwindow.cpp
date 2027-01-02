@@ -597,6 +597,8 @@ private slots:
         QVERIFY(!app.item("viewModeButton_miller"));
         QVERIFY(!app.item("viewModeButton_detailed"));
         QVERIFY(!app.window->property("quickPreviewEnabled").toBool());
+        QVERIFY(!app.item("sidebarPanel"));
+        QVERIFY(!app.window->property("sidebarVisible").toBool());
         QVERIFY(QMetaObject::invokeMethod(app.window, "openSearch"));
         QVERIFY(!app.window->property("searchMode").toBool());
         QVERIFY(QMetaObject::invokeMethod(app.window, "openRecents"));
