@@ -1348,6 +1348,24 @@ QString ConfigManager::customActionShortcutProblems() const
         .arg(problems.join(QStringLiteral("; ")));
 }
 
+bool ConfigManager::revokePlugin(const QString &configPath, const QString &id)
+{
+    toml::table doc;
+    if (!readForUpdate(configPath, doc))
+        return false;
+    auto *ids = doc["plugins"]["enabled"].as_array();
+    if (!ids)
+        return true;
+    const auto before = ids->size();
+    for (auto it = ids->begin(); it != ids->end();) {
+        if (it->value<std::string>() == id.toStdString())
+            it = ids->erase(it);
+        else
+            ++it;
+    }
+    return before == ids->size() || writeConfigDocument(configPath, doc);
+}
+
 bool ConfigManager::savePluginPreference(const QString &id, const QString &value)
 {
     toml::table doc;

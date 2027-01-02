@@ -6,6 +6,8 @@
 #include "services/xdgtrash.h"
 #include <QBuffer>
 #include <QClipboard>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
@@ -2195,14 +2197,30 @@ QString FileOperations::pasteClipboardImage(const QString &destinationDir)
     return outputPath;
 }
 
-// wl-copy on Wayland keeps the path on the clipboard after HyprFM exits;
-// elsewhere (X11), or without wl-clipboard, Qt's clipboard does the job.
+void FileOperations::copySelectionText(const QStringList &paths, const QString &format)
+{
+    if (paths.isEmpty() || (format != "names" && format != "paths"
+        && format != "json-names" && format != "json-paths"))
+        return;
+    QStringList values;
+    for (const auto &path : paths)
+        values.append(format.endsWith("names") ? QFileInfo(path).fileName() : path);
+    const auto text = format.startsWith("json-")
+        ? QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(values)).toJson(QJsonDocument::Compact))
+        : values.join('\n');
+    copyPathToClipboard(text);
+}
+
+// Pass text on stdin: names can start with '-' and large selections can
+// exceed the kernel's argument size limit.
 void FileOperations::copyPathToClipboard(const QString &path)
 {
     if (QGuiApplication::platformName() == QLatin1String("wayland")
         && !QStandardPaths::findExecutable(QStringLiteral("wl-copy")).isEmpty()) {
         auto *proc = new QProcess(this);
-        proc->start(QStringLiteral("wl-copy"), {path});
+        proc->start(QStringLiteral("wl-copy"), QStringList{});
+        proc->write(path.toUtf8());
+        proc->closeWriteChannel();
         connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished),
                 proc, &QProcess::deleteLater);
         return;

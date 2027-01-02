@@ -1,4 +1,5 @@
 add_executable(tst_pluginregistry tst_pluginregistry.cpp
+    ${PROJECT_SOURCE_DIR}/src/plugins/community.cpp
     ${PROJECT_SOURCE_DIR}/src/plugins/pluginregistry.cpp)
 target_include_directories(tst_pluginregistry PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_compile_definitions(tst_pluginregistry PRIVATE HYPRFM_BUILTINS="")

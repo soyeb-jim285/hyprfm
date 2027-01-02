@@ -1473,7 +1473,9 @@ Window {
                         wrapMode: Text.WordWrap
                         color: Theme.accent
                         font.pointSize: Theme.fontSmall
-                        text: modelData.name + " (" + modelData.reason + ")"
+                        text: (modelData.community ? "Community · " + modelData.version + " · " : "")
+                              + modelData.name + " (" + modelData.reason + ")"
+                              + (modelData.community ? "\nCopies " + modelData.copy + " on click. Enable explicitly." : "")
                     }
                     Q.Dropdown {
                         Layout.fillWidth: true

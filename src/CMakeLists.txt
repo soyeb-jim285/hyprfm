@@ -21,6 +21,7 @@ set(HYPRFM_SOURCES
     services/dependencychecker.cpp
     plugins/filestatusprovider.h
     plugins/pluginregistry.cpp
+    plugins/community.cpp
     services/sessionstate.cpp
 )
 

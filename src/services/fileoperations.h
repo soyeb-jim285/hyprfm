@@ -80,6 +80,7 @@ public:
     Q_INVOKABLE bool hasClipboardImage() const;
     Q_INVOKABLE QString pasteClipboardImage(const QString &destinationDir);
     Q_INVOKABLE void copyPathToClipboard(const QString &path);
+    Q_INVOKABLE void copySelectionText(const QStringList &paths, const QString &format);
     Q_INVOKABLE void openInTerminal(const QString &dirPath);
     Q_INVOKABLE bool isExecutable(const QString &path) const;
     Q_INVOKABLE void runExecutable(const QString &path, bool inTerminal);

@@ -387,6 +387,12 @@ Shortcuts can be remapped in `~/.config/hyprfm/config.toml` under the `[shortcut
 
 ## ⚙ Configuration
 
+On the plugin development branch, **Settings → Plugins** selects the startup
+profile and per-feature overrides. Quit all windows to apply changes. Run
+`hyprfm --list-plugins` to inspect the next startup, or `hyprfm --safe-mode`
+to open a separate window without registered optional modules. See the
+[plugin guide](docs/plugins.md) for build flags and a community example.
+
 Config lives at `~/.config/hyprfm/config.toml`. On first run HyprFM writes it fully commented; changing settings inside the app rewrites the file without comments, so `~/.config/hyprfm/config.toml.sample` (regenerated on every start) is the always-documented reference.
 
 ```toml

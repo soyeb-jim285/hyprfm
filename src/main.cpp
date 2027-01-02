@@ -60,6 +60,7 @@
 #include "services/runtimefeaturesservice.h"
 #include "services/dependencychecker.h"
 #include "plugins/pluginregistry.h"
+#include "plugins/community.h"
 #ifdef HYPRFM_GIT
 #include "gitstatusservice.h"
 #endif
@@ -404,6 +405,10 @@ void printUsage()
         "  -n, --new-window   Open a separate window even when a path is given.\n"
         "  --file-picker FILE Open the portal file chooser from a JSON request.\n"
         "  --list-plugins     Print the plugin startup plan as JSON and exit.\n"
+        "  --install-plugin FILE   Install a local data-only manifest.\n"
+        "  --update-plugin FILE    Replace a manifest and retain the previous version.\n"
+        "  --rollback-plugin ID    Restore the previous manifest.\n"
+        "  --remove-plugin ID      Remove a local community plugin.\n"
         "  --safe-mode        Start a separate window without optional plugins.\n"
         "  -h, --help         Show this help and exit.\n"
         "  -v, --version      Show the version and exit.\n"
@@ -584,6 +589,25 @@ int main(int argc, char *argv[])
 {
     bool safeMode = false;
     bool listPlugins = false;
+    if (argc >= 2) {
+        const QString op = QString::fromLocal8Bit(argv[1]);
+        if (op == "--install-plugin" || op == "--remove-plugin" ||
+            op == "--update-plugin" || op == "--rollback-plugin") {
+            if (argc != 3) {
+                fprintf(stderr, "Expected one manifest path or plugin ID\n");
+                return 2;
+            }
+            const QString argument = QString::fromLocal8Bit(argv[2]);
+            QCoreApplication core(argc, argv);
+            const auto error = Community::manage(configDirectory(), op, argument, ConfigManager::revokePlugin);
+            if (!error.isEmpty()) {
+                fprintf(stderr, "%s\n", qPrintable(error));
+                return 1;
+            }
+            puts("Catalog saved. Review Settings > Plugins and restart HyprFM.");
+            return 0;
+        }
+    }
     for (int i = 1; i < argc; ++i) {
         const QLatin1StringView a(argv[i]);
         if (a == "--safe-mode") safeMode = true;

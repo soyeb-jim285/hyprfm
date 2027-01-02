@@ -957,6 +957,29 @@ private slots:
     }
 
     // Issue #13: menus used a fixed width, so long rows overflowed the popup.
+    void testCommunitySelectionAction()
+    {
+        App app;
+        QVERIFY(app.load());
+        app.engine.rootContext()->setContextProperty("pluginReport", QVariantMap{
+            {"warnings", QStringList{}}, {"plugins", QVariantList{QVariantMap{
+                {"id", "community-copy-names"}, {"name", "Copy names as JSON"},
+                {"enabled", true}, {"community", true}, {"copy", "json-names"}}}}});
+        QVERIFY(app.item("contextMenuLoader")->setProperty("active", true));
+        auto *menu = app.item("contextMenu");
+        QVERIFY(menu);
+        menu->setProperty("targetPath", app.home.path());
+        menu->setProperty("targetIsDir", true);
+        menu->setProperty("isEmptySpace", false);
+        menu->setProperty("selectedPaths", QStringList{"/tmp/a b", "/tmp/c\nd"});
+        QVERIFY(QMetaObject::invokeMethod(menu, "popup", Q_ARG(QVariant, 20), Q_ARG(QVariant, 20)));
+        QTRY_VERIFY(App::findText(menu, "Plugin: Copy names as JSON"));
+        QVERIFY(QMetaObject::invokeMethod(menu, "executeAction",
+            Q_ARG(QVariant, QString("community:community-copy-names")),
+            Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QVariant())));
+        QTRY_COMPARE(QGuiApplication::clipboard()->text(), QString("[\"a b\",\"c\\nd\"]"));
+    }
+
     void testContextMenuWidensForLongLabels()
     {
         App app;

@@ -869,6 +869,13 @@ Item {
             }
             if (!isTrashView && !remoteContext) {
                 var custom = customActionItems(typeof mime === "string" ? mime : "")
+                if (typeof pluginReport !== "undefined") {
+                    for (const entry of pluginReport.plugins) {
+                        if (entry.community && entry.enabled)
+                            custom.push({ text: "Plugin: " + entry.name, shortcut: "",
+                                          action: "community:" + entry.id, icon: "CopyPath" })
+                    }
+                }
                 if (custom.length > 0) {
                     items.push({ separator: true })
                     items = items.concat(custom)
@@ -1037,7 +1044,12 @@ Item {
         case "emptytrash": emptyTrashRequested(); break
         case "save_split": saveSplitRequested(selectedFolderPaths); break
         default:
-            if (action.startsWith("custom:")) {
+            if (action.startsWith("community:") && typeof pluginReport !== "undefined") {
+                const entry = pluginReport.plugins.find(p => p.community && p.enabled &&
+                                                        "community:" + p.id === action)
+                if (entry)
+                    fileOps.copySelectionText(effectivePaths, entry.copy)
+            } else if (action.startsWith("custom:")) {
                 var custom = config.customContextActions[parseInt(action.slice(7))]
                 if (custom && custom.command)
                     customActionRunRequested(custom.name || "", custom.command, effectivePaths)

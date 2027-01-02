@@ -1,0 +1,7 @@
+{
+    "id": "community-copy-names",
+    "name": "Copy names as JSON",
+    "version": "1.0.0",
+    "api": 1,
+    "copy": "json-names"
+}

@@ -1,4 +1,5 @@
 #include "plugins/pluginregistry.h"
+#include "plugins/community.h"
 #include "third_party/toml.hpp"
 
 #include <QDir>
@@ -28,7 +29,18 @@ PluginRegistry PluginRegistry::fromConfig(const QString &path, bool safeMode)
         else
             safeMode = true;
     }
-    return PluginRegistry(descriptors, QSet<QString>(ids.begin(), ids.end()), contents, safeMode);
+    QSet<QString> available(ids.begin(), ids.end());
+    QStringList warnings;
+    if (!safeMode) {
+        const auto community = Community::discover(QFileInfo(path).absolutePath(), warnings);
+        for (const auto &entry : community) {
+            descriptors.append(entry);
+            available.insert(entry.toObject()["id"].toString());
+        }
+    }
+    PluginRegistry registry(descriptors, available, contents, safeMode);
+    registry.m_warnings.append(warnings);
+    return registry;
 }
 
 PluginRegistry::PluginRegistry(const QJsonArray &descriptors, const QSet<QString> &compiled,
@@ -98,7 +110,7 @@ PluginRegistry::PluginRegistry(const QJsonArray &descriptors, const QSet<QString
             m_warnings << "Unknown plugin: " + id;
     m_warnings.sort();
     for (auto it = m_plugins.cbegin(); it != m_plugins.cend(); ++it) {
-        if (m_requested.contains(it.key()) || m_profile == "full"
+        if (m_requested.contains(it.key()) || (m_profile == "full" && !it.value()["community"].toBool())
             || (m_profile == "standard" && it.value().value("standard").toBool()))
             activate(it.key());
     }
