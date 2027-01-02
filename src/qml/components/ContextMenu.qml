@@ -1046,7 +1046,9 @@ Item {
             if (action.startsWith("community:") && typeof pluginReport !== "undefined") {
                 const entry = pluginReport.plugins.find(p => p.community && p.enabled &&
                                                         "community:" + p.id === action)
-                if (entry)
+                if (entry && entry.format && typeof pluginFormatter !== "undefined")
+                    pluginFormatter.request(entry.id, effectivePaths)
+                else if (entry && entry.copy)
                     fileOps.copySelectionText(effectivePaths, entry.copy)
             } else if (action.startsWith("custom:")) {
                 var custom = config.customContextActions[parseInt(action.slice(7))]

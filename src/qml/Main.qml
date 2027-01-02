@@ -714,6 +714,7 @@ ApplicationWindow {
             && !root.isShown(root.deleteConfirmDialog)
             && !root.isShown(root.emptyTrashConfirmDialog)
             && !root.isShown(root.customActionConfirmDialog)
+            && !root.isShown(formatterDialog.item)
             && !root.isShown(root.terminalPasteConfirmDialog)
             && !root.isShown(root.runExecutableDialog)
             && !root.isShown(root.propertiesDialog)
@@ -3235,6 +3236,29 @@ ApplicationWindow {
         }
     }
     readonly property var customActionConfirmDialog: customActionConfirmDialogLoader.item
+
+    Connections {
+        target: typeof pluginFormatter !== "undefined" ? pluginFormatter : null
+        function onFailed(message) { toast.show(message, "error") }
+        function onReady(text) {
+            formatterDialog.active = true
+            formatterDialog.item.message = text
+            formatterDialog.item.open()
+        }
+    }
+    Loader {
+        id: formatterDialog
+        active: false
+        anchors.fill: parent
+        z: 9998
+        sourceComponent: ConfirmDialog {
+            objectName: "formatterConfirmation"
+            title: "Copy plugin output?"
+            confirmVariant: "primary"
+            confirmText: "Copy"
+            onAccepted: fileOps.copyPathToClipboard(message)
+        }
+    }
 
     // ── Terminal paste confirmation ──────────────────────────────────────────
     // The shell has bracketed paste off, so each pasted line would run as

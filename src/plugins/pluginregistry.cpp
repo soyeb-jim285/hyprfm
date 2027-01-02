@@ -35,6 +35,10 @@ PluginRegistry PluginRegistry::fromConfig(const QString &path, bool safeMode)
         const auto community = Community::discover(QFileInfo(path).absolutePath(), warnings);
         for (const auto &entry : community) {
             descriptors.append(entry);
+#ifndef HYPRFM_WORKERS
+            if (entry.toObject().contains("format"))
+                continue;
+#endif
             available.insert(entry.toObject()["id"].toString());
         }
     }
@@ -98,6 +102,13 @@ PluginRegistry::PluginRegistry(const QJsonArray &descriptors, const QSet<QString
         };
         readIds("enabled", m_requested);
         readIds("disabled", m_disabled);
+        for (auto it = m_plugins.cbegin(); it != m_plugins.cend(); ++it) {
+            if (m_reasons.contains(it.key()) || !it.value().contains("format") || !m_requested.contains(it.key()))
+                continue;
+            const auto approved = plugins["approved"][it.key().toStdString()].value_or(std::string{});
+            if (approved != it.value()["digest"].toString().toStdString())
+                m_reasons[it.key()] = "approval required";
+        }
     } catch (const toml::parse_error &) {
         m_warnings << "Invalid config.toml";
     }

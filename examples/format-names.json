@@ -1,0 +1,7 @@
+{
+    "id": "community-format-names",
+    "name": "Sorted names",
+    "version": "1.0.0",
+    "api": 1,
+    "format": "names => names.slice().sort().join(', ')"
+}

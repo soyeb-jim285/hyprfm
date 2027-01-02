@@ -1,5 +1,6 @@
 #include "plugins/community.h"
 #include <QDir>
+#include <QCryptographicHash>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -39,10 +40,12 @@ QJsonObject readManifest(const QString &path)
     static const QRegularExpression name("\\A[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}\\z");
     static const QRegularExpression version("\\A[0-9]{1,5}\\.[0-9]{1,5}\\.[0-9]{1,5}\\z");
     const QStringList formats{"names", "paths", "json-names", "json-paths"};
+    const auto program = obj["format"].toString();
+    const bool formatter = !program.isEmpty() && program.size() <= 2048;
     if (obj.size() != 5 || obj["api"] != QJsonValue(1) || !validId(obj["id"].toString())
         || !name.match(obj["name"].toString()).hasMatch()
         || !version.match(obj["version"].toString()).hasMatch()
-        || !formats.contains(obj["copy"].toString()))
+        || (!formatter && !formats.contains(obj["copy"].toString())))
         return {};
     return obj;
 }
@@ -50,8 +53,9 @@ QJsonObject readManifest(const QString &path)
 bool writeManifest(const QString &path, const QJsonObject &manifest)
 {
     QSaveFile out(path);
-    const auto bytes = QJsonDocument(manifest).toJson();
-    return out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size() && out.commit();
+    const auto bytes = QJsonDocument(manifest).toJson(QJsonDocument::Compact);
+    return bytes.size() <= maxBytes && out.open(QIODevice::WriteOnly)
+        && out.write(bytes) == bytes.size() && out.commit();
 }
 }
 
@@ -71,9 +75,14 @@ QJsonArray Community::discover(const QString &configDir, QStringList &warnings)
             continue;
         }
         obj["community"] = true;
+        if (obj.contains("format")) {
+            const auto digest = QCryptographicHash::hash(QJsonDocument(obj).toJson(QJsonDocument::Compact),
+                                                       QCryptographicHash::Sha256);
+            obj["digest"] = QString::fromLatin1(digest.toHex());
+        }
         obj["standard"] = false;
         obj["requires"] = QJsonArray{};
-        obj["provides"] = QJsonArray{"selection-copy"};
+        obj["provides"] = QJsonArray{obj.contains("format") ? "format-names" : "selection-copy"};
         obj["scope"] = "selection";
         result.append(obj);
     }
@@ -127,7 +136,7 @@ QString Community::manage(const QString &configDir, const QString &operation, co
             return "Cannot remove previous version";
         return QFile::remove(path) ? QString{} : QStringLiteral("Cannot remove plugin");
     }
-    if ((install || readManifest(path)["copy"] != obj["copy"]) && !revoke(config, id))
+    if ((install || obj.contains("format") || readManifest(path)["copy"] != obj["copy"]) && !revoke(config, id))
         return "Cannot clear previous access in config.toml";
     return writeManifest(path, obj) ? QString{} : QStringLiteral("Cannot save plugin");
 }

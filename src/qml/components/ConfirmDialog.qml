@@ -22,7 +22,7 @@ Q.Dialog {
         text: root.message
         color: Theme.subtext
         font.pointSize: Theme.fontNormal
-        wrapMode: Text.WordWrap
+        wrapMode: Text.Wrap
     }
 
     RowLayout {

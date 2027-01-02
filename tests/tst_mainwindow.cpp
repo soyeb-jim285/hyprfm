@@ -51,6 +51,20 @@
 #include "services/themeloader.h"
 #include "services/undomanager.h"
 
+class FormatterStub : public QObject
+{
+    Q_OBJECT
+public:
+    Q_INVOKABLE void request(const QString &id, const QStringList &paths)
+    {
+        if (id == "community-sort" && paths == QStringList{"/tmp/z", "/tmp/a"})
+            emit ready("a, z");
+    }
+signals:
+    void ready(const QString &text);
+    void failed(const QString &message);
+};
+
 class TestMainWindow : public QObject
 {
     Q_OBJECT
@@ -958,7 +972,44 @@ private slots:
         QTRY_COMPARE(config->property("theme").toString(), QStringLiteral("dracula"));
     }
 
-    // Issue #13: menus used a fixed width, so long rows overflowed the popup.
+    void testCommunityFormatterConfirmation()
+    {
+        FormatterStub formatter;
+        App app;
+        app.engine.rootContext()->setContextProperty("pluginFormatter", &formatter);
+        QVERIFY(app.load());
+        const QString digest(64, 'a');
+        app.engine.rootContext()->setContextProperty("pluginReport", QVariantMap{
+            {"safeMode", false}, {"warnings", QStringList{}}, {"plugins", QVariantList{QVariantMap{
+                {"id", "community-sort"}, {"name", "Sort"}, {"version", "1.0.0"},
+                {"reason", "active"}, {"format", "names => names.sort().join(', ')"},
+                {"digest", digest}, {"enabled", true}, {"community", true}}}}});
+        QGuiApplication::clipboard()->setText("unchanged");
+        QVERIFY(app.item("contextMenuLoader")->setProperty("active", true));
+        auto *menu = app.item("contextMenu");
+        QVERIFY(menu);
+        menu->setProperty("targetPath", "/tmp/z");
+        menu->setProperty("selectedPaths", QStringList{"/tmp/z", "/tmp/a"});
+        QVERIFY(QMetaObject::invokeMethod(menu, "executeAction",
+            Q_ARG(QVariant, QString("community:community-sort")),
+            Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QVariant())));
+        QTRY_VERIFY(app.item("formatterConfirmation"));
+        auto *dialog = app.item("formatterConfirmation");
+        QCOMPARE(dialog->property("message").toString(), QString("a, z"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), QString("unchanged"));
+        QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
+        QTRY_COMPARE(QGuiApplication::clipboard()->text(), QString("a, z"));
+        QVERIFY(QMetaObject::invokeMethod(app.window, "openSettingsPanel"));
+        auto *panel = app.window->findChild<QQuickWindow *>("settingsPanel");
+        QVERIFY(panel);
+        QVERIFY(QMetaObject::invokeMethod(panel, "showSection", Q_ARG(QVariant, 5)));
+        QVERIFY(QMetaObject::invokeMethod(panel, "changePlugin",
+            Q_ARG(QVariant, QString("community-sort")), Q_ARG(QVariant, QString("enabled"))));
+        QFile config(app.home.filePath(".config/hyprfm/config.toml"));
+        QVERIFY(config.open(QIODevice::ReadOnly));
+        QVERIFY(config.readAll().contains(digest.toUtf8()));
+    }
+
     void testCommunitySelectionAction()
     {
         App app;
@@ -982,6 +1033,7 @@ private slots:
         QTRY_COMPARE(QGuiApplication::clipboard()->text(), QString("[\"a b\",\"c\\nd\"]"));
     }
 
+    // Issue #13: menus used a fixed width, so long rows overflowed the popup.
     void testContextMenuWidensForLongLabels()
     {
         App app;

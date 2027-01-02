@@ -80,7 +80,47 @@ def check(binary, expected):
         manage("remove", plugin_id)
         assert not plan()["activationOrder"]
         assert not any(p.get("community") for p in plan()["plugins"])
+        directory = config.parent / "community"
+        for i in range(32):
+            name = f"community-test-{i}"
+            (directory / (name + ".json")).write_text(json.dumps({**manifest, "id": name}))
+        assert sum(bool(p.get("community")) for p in plan()["plugins"]) == 32
+        manage("install", example, False)
+        (directory / "community-test-0.json").write_text("{")
+        assert any("community-test-0.json" in warning for warning in plan()["warnings"])
+        manage("remove", "community-test-0")
+        for path in directory.glob("community-test-*.json"):
+            path.unlink()
         print("PASS: community validation, explicit opt-in, recovery, update, rollback, removal")
+        formatter = example.with_name("format-names.json")
+        request = json.dumps({"api": 1, "names": ["abc.txt"] * 20,
+                              "format": r"names => names.map(n => n.replace(/\.txt$/, '')).join(',')"})
+        worker = subprocess.run([binary, "--formatter-worker"], input=request, text=True,
+                                env=env, capture_output=True, timeout=5)
+        plugin_id = json.loads(formatter.read_text())["id"]
+        manage("install", formatter)
+        config.write_text(f"[plugins]\nenabled=['{plugin_id}']\n")
+        assert not installed()["enabled"]
+        if installed()["reason"] == "not built":
+            assert worker.returncode == 77 and not worker.stdout, worker
+            with config.open("a") as f:
+                f.write(f"[plugins.approved]\n{plugin_id}='{installed()['digest']}'\n")
+            assert not installed()["enabled"] and installed()["reason"] == "not built"
+            print("PASS: worker support absent, executable contributions blocked")
+            return
+        assert installed()["reason"] == "approval required"
+        assert worker.returncode == 0, worker
+        assert json.loads(worker.stdout) == {"api": 1, "text": ",".join(["abc"] * 20)}
+        digest = installed()["digest"]
+        with config.open("a") as f:
+            f.write(f"[plugins.approved]\n{plugin_id}='{digest}'\n")
+        assert installed()["enabled"]
+        entry = config.parent / "community" / (plugin_id + ".json")
+        entry.write_text(json.dumps({**json.loads(entry.read_text()), "format": "names => 'changed'"}))
+        assert not installed()["enabled"]
+        manage("remove", plugin_id)
+        assert plugin_id not in config.read_text()
+        print("PASS: formatter approval is bound to manifest contents")
 
 
 if __name__ == "__main__":

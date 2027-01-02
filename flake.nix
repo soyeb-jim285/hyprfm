@@ -123,6 +123,7 @@
             kdePackages.qtwayland
             kdePackages.kwindowsystem
             glib
+            libseccomp
           ];
 
           # Submodules aren't fetched for a plain flake source; drop the

@@ -83,7 +83,7 @@ Each package is one regular JSON file of at most 4 KiB with five fields:
   items with newlines; choose JSON for filenames containing newlines.
 
 HyprFM validates and stores up to 32 local manifests under `community/` beside
-`config.toml`. It accepts no commands, scripts, QML, libraries or remote URLs
+`config.toml`. It accepts no shell commands, QML, libraries or remote URLs
 as contributions. Inspect files before installing; there is no publisher
 verification or automatic download. Installation, removal and changes to the
 copy format clear any previous enablement. Close all windows to discard
@@ -98,3 +98,37 @@ hyprfm --remove-plugin community-copy-names
 Updates keep one previous version. The CLI affects the next startup.
 See the [audit](plugin-architecture.md) for the remaining migration and
 isolation work. Safe mode currently covers only registered features.
+
+## Experimental JavaScript formatters on Linux
+
+With Qt 6.6+ and `libseccomp` development files available, a standard or full build
+also supports [a JavaScript example](../examples/format-names.json).
+Use `-DHYPRFM_WORKERS=OFF` to exclude the interpreter worker or `ON` to require
+it. The default `AUTO` excludes workers from minimal builds. Install with
+`hyprfm --install-plugin examples/format-names.json`, restart, then select
+**enabled** in Settings → Plugins. Restart to activate. Approval is tied to
+the manifest contents. After a change, choose **auto** then **enabled** to
+approve the new version. Review code and origin first.
+
+Replace the `copy` field with `format`, a JavaScript function expression of
+up to 2,048 UTF-16 units. Its only argument is an array of up to 100 selected
+basenames. Return plain text of at most 160 UTF-16 units and six lines.
+The host displays the result and asks before copying. Start with:
+
+```js
+names => names.slice().sort().join(', ')
+```
+
+Each click starts an interpreter process with a fresh environment. The worker
+installs a kernel syscall allowlist before reading the request. Filesystem
+access, networking, subprocess creation and executable mappings are denied.
+Initialization failure blocks the action. The host accepts one outstanding
+request per window and terminates the child after two seconds. The worker
+has one CPU second and 512 MiB of address space. Crashes, timeouts and isolation
+failures disable the formatter in that window. Invalid output can be retried.
+The host checks approval before dispatch and before showing the result.
+A single JSON request goes to stdin (32 KiB,
+`api`, `names`, `format`); a single JSON response arrives on stdout (2 KiB,
+`api`, `text`). Process lifetime identifies the request. No host objects or
+file handles are offered to JavaScript. This experimental API has not had an
+independent security audit.

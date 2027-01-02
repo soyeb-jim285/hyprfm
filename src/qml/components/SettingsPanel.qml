@@ -1435,7 +1435,8 @@ Window {
     property string pluginMessage: ""
 
     function changePlugin(id, value) {
-        if (!config.savePluginPreference(id, value)) {
+        const entry = startupPlugins ? startupPlugins.plugins.find(p => p.id === id) : null
+        if (!config.savePluginPreference(id, value, entry && entry.digest ? entry.digest : "")) {
             pluginMessage = "Could not save. Check config.toml and file permissions."
             return
         }
@@ -1479,12 +1480,15 @@ Window {
                     Layout.fillWidth: true
                     Text {
                         Layout.fillWidth: true
-                        wrapMode: Text.WordWrap
+                        wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
                         color: Theme.accent
                         font.pointSize: Theme.fontSmall
                         text: (modelData.community ? "Community · " + modelData.version + " · " : "")
                               + modelData.name + " (" + modelData.reason + ")"
-                              + (modelData.community ? "\nCopies " + modelData.copy + " on click. Enable explicitly." : "")
+                              + (modelData.format ? "\nIsolated JavaScript sees selected filenames on click. Review output before copying."
+                                 + "\n" + modelData.id + " · SHA-256: " + modelData.digest + "\n" + modelData.format
+                                 : modelData.community ? "\nCopies " + modelData.copy + " on click. Enable explicitly." : "")
                     }
                     Q.Dropdown {
                         Layout.fillWidth: true

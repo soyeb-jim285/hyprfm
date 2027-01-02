@@ -61,6 +61,7 @@
 #include "services/dependencychecker.h"
 #include "plugins/pluginregistry.h"
 #include "plugins/community.h"
+#include "plugins/formatter.h"
 #ifdef HYPRFM_GIT
 #include "gitstatusservice.h"
 #endif
@@ -588,6 +589,10 @@ static QString configDirectory()
 int main(int argc, char *argv[])
 {
     bool safeMode = false;
+    if (argc == 2 && QLatin1StringView(argv[1]) == "--formatter-worker") {
+        QCoreApplication core(argc, argv);
+        return Formatter::worker();
+    }
     bool listPlugins = false;
     if (argc >= 2) {
         const QString op = QString::fromLocal8Bit(argv[1]);
@@ -1295,6 +1300,19 @@ int main(int argc, char *argv[])
         context->setContextProperty("folderFilter", new SearchProxyModel(w, false));
         context->setContextProperty("splitFolderFilter", new SearchProxyModel(w, false));
         context->setContextProperty("searchProxy", search.proxy);
+        auto *formatter = new Formatter(pluginReport.value("plugins").toArray(), w,
+            [configPath](const QString &id, const QString &digest) {
+                const auto current = PluginRegistry::fromConfig(configPath, false);
+                if (!current.enabled(id) || digest.isEmpty()) return false;
+                for (const auto &value : current.report().value("plugins").toArray()) {
+                    const auto entry = value.toObject();
+                    if (entry["id"].toString() == id)
+                        return entry["digest"].toString() == digest;
+                }
+                return false;
+            });
+        QObject::connect(config, &ConfigManager::pluginPreferencesChanged, formatter, &Formatter::checkPermission);
+        context->setContextProperty("pluginFormatter", formatter);
         context->setContextProperty("searchResults", search.results);
         context->setContextProperty("searchService", search.service);
         context->setContextProperty("splitSearchProxy", splitSearch.proxy);

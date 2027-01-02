@@ -22,10 +22,16 @@ set(HYPRFM_SOURCES
     plugins/filestatusprovider.h
     plugins/pluginregistry.cpp
     plugins/community.cpp
+    plugins/formatter.cpp
     services/sessionstate.cpp
 )
 
 qt_add_executable(hyprfm ${HYPRFM_SOURCES})
+if(HYPRFM_WORKERS AND TARGET PkgConfig::SECCOMP)
+    target_link_libraries(hyprfm PRIVATE PkgConfig::SECCOMP)
+    target_compile_definitions(hyprfm PRIVATE HYPRFM_WORKERS)
+endif()
+set_source_files_properties(plugins/formatter.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 
 set(builtins "")
 foreach(id IN LISTS hyprfm_plugins)

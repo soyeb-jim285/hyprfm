@@ -8,6 +8,7 @@ url="https://github.com/soyeb-jim285/hyprfm"
 license=('MIT')
 depends=(
     'glib2'
+    'libseccomp'
     'gvfs'
     'kwindowsystem'
     'qt6-base'

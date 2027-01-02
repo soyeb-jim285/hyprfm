@@ -1353,9 +1353,11 @@ bool ConfigManager::revokePlugin(const QString &configPath, const QString &id)
     toml::table doc;
     if (!readForUpdate(configPath, doc))
         return false;
+    auto *approvals = doc["plugins"]["approved"].as_table();
+    const bool removed = approvals && approvals->erase(id.toStdString());
     auto *ids = doc["plugins"]["enabled"].as_array();
     if (!ids)
-        return true;
+        return !removed || writeConfigDocument(configPath, doc);
     const auto before = ids->size();
     for (auto it = ids->begin(); it != ids->end();) {
         if (it->value<std::string>() == id.toStdString())
@@ -1363,10 +1365,10 @@ bool ConfigManager::revokePlugin(const QString &configPath, const QString &id)
         else
             ++it;
     }
-    return before == ids->size() || writeConfigDocument(configPath, doc);
+    return (!removed && before == ids->size()) || writeConfigDocument(configPath, doc);
 }
 
-bool ConfigManager::savePluginPreference(const QString &id, const QString &value)
+bool ConfigManager::savePluginPreference(const QString &id, const QString &value, const QString &digest)
 {
     toml::table doc;
     if (!readForUpdate(m_configPath, doc))
@@ -1382,6 +1384,15 @@ bool ConfigManager::savePluginPreference(const QString &id, const QString &value
     } else {
         if (value != "auto" && value != "enabled" && value != "disabled")
             return false;
+        if (!digest.isEmpty() && value == "enabled") {
+            plugins->insert("approved", toml::table{});
+            auto *approvals = (*plugins)["approved"].as_table();
+            if (!approvals || digest.size() != 64)
+                return false;
+            approvals->insert_or_assign(id.toStdString(), digest.toStdString());
+        } else if (auto *approvals = (*plugins)["approved"].as_table()) {
+            approvals->erase(id.toStdString());
+        }
         for (const auto *key : {"enabled", "disabled"}) {
             plugins->insert(key, toml::array{});
             auto *ids = (*plugins)[key].as_array();

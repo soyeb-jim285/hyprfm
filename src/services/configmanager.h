@@ -177,7 +177,8 @@ public:
     Q_INVOKABLE bool customActionMatches(int index, const QString &path,
                                          const QString &mimeType, bool isDir) const;
     Q_INVOKABLE void saveSettings(const QVariantMap &settings);
-    Q_INVOKABLE bool savePluginPreference(const QString &id, const QString &value);
+    Q_INVOKABLE bool savePluginPreference(const QString &id, const QString &value,
+                                          const QString &digest = {});
     static bool revokePlugin(const QString &configPath, const QString &id);
     // Per-folder sort memory. The getters resolve to the global default
     // (sortBy/sortAscending) when per-folder memory is off or the folder has
