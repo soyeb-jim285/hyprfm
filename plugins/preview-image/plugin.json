@@ -1,0 +1,4 @@
+{
+    "id": "preview-image", "name": "Image previews", "api": 1,
+    "scope": "process", "standard": true, "requires": [], "provides": ["image"]
+}

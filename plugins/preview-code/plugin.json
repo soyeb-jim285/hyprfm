@@ -1,0 +1,4 @@
+{
+    "id": "preview-code", "name": "Syntax highlighting", "api": 1,
+    "scope": "process", "standard": true, "requires": ["preview-text"], "provides": ["highlight"]
+}

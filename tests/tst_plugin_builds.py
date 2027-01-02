@@ -37,9 +37,13 @@ if __name__ == "__main__":
         exercise(build, "standard", ["-DHYPRFM_SIDEBAR=OFF"],
                  ["archive", "bulk-rename", "cloud", "disk-usage", "git", "metadata",
                   "preview-pdf", "quick-preview", "remote", "search", "thumbnails",
-                  "view-detailed", "view-miller"],
+                  "view-detailed", "view-miller", "preview-code", "preview-font", "preview-image",
+                  "preview-markdown", "preview-table", "preview-text"],
                  {"QuickPreview", "FileDetailedView", "FileMillerView", "DetailedPane",
                   "MillerPane", "RemoteConnectDialog", "ArchivePasswordDialog",
                   "SearchBar", "FilterPanel", "BulkRenameDialog", "PreviewLoader", "CsvTable"})
         exercise(build, "minimal", ["-DHYPRFM_SIDEBAR=AUTO"], [], set())
-        exercise(build, "minimal", ["-DHYPRFM_RECENTS=ON"], ["recents", "sidebar"], {"Sidebar"})
+        exercise(build, "minimal", ["-DHYPRFM_RECENTS=ON", "-DHYPRFM_PREVIEW_MARKDOWN=ON",
+                  "-DHYPRFM_QUICK_PREVIEW=ON"],
+                 ["recents", "sidebar", "preview-text", "preview-markdown", "quick-preview"],
+                 {"Sidebar", "QuickPreview", "PreviewLoader"})

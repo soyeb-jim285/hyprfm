@@ -56,6 +56,30 @@ private:
     }
 
 private slots:
+    void testPlainTextProviderWithoutRenderers()
+    {
+        QTemporaryDir dir;
+        PreviewService text(nullptr, QStringList{"preview-text"});
+        PreviewService highlighted(nullptr, QStringList{"preview-text", "preview-code"});
+        PreviewService none(nullptr, QStringList{});
+        const QByteArray content = "foo,bar\none,two";
+        for (const auto *name : {"sample.csv", "sample.md", "sample.cpp"}) {
+            QFile file(dir.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(content);
+            file.close();
+            auto result = text.loadTextPreview(file.fileName());
+            QCOMPARE(result["content"].toString(), QString::fromUtf8(content));
+            QVERIFY(!result.contains("table"));
+            QVERIFY(!result["markdown"].toBool());
+            QVERIFY(!result["usesBat"].toBool());
+            if (file.fileName().endsWith(".csv"))
+                QVERIFY(!highlighted.loadTextPreview(file.fileName())["usesBat"].toBool());
+            QVERIFY(!none.loadTextPreview(file.fileName()).contains("content"));
+        }
+        QVERIFY(!none.loadFontPreview("missing.ttf")["valid"].toBool());
+    }
+
     void testDisabledArchive()
     {
         PreviewService service(nullptr, true, false);

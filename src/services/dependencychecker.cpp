@@ -225,7 +225,8 @@ void DependencyChecker::populate()
         buildHints(QStringLiteral("ffmpeg"))
     });
 
-    m_deps.append({
+    if (m_plugins.contains("preview-code"))
+        m_deps.append({
         QStringLiteral("bat"),
         QStringLiteral("bat"),
         QStringLiteral("Syntax-highlighted text previews."),
@@ -246,7 +247,8 @@ void DependencyChecker::populate()
     // telling those users to install a package would send them in circles —
     // they get a build-from-source hint instead. Fedora has no md4c binary
     // package either.
-    m_deps.append({
+    if (m_plugins.contains("preview-markdown"))
+        m_deps.append({
         QStringLiteral("md4c"),
         QStringLiteral("md4c (md2html)"),
         QStringLiteral("Better Markdown previews: raw HTML in READMEs (centred banners, comments) renders properly."),

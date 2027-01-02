@@ -46,6 +46,7 @@ void startGioCat(QProcess &proc, const QString &uri)
     }
 }
 
+#ifndef HYPRFM_NO_PREVIEW_CODE
 QString batExecutable()
 {
     static const QString executable = []() {
@@ -177,8 +178,10 @@ void applyAnsiCode(AnsiState &state, const QList<int> &codes)
     }
 }
 
+#endif
 } // namespace
 
+#ifndef HYPRFM_NO_PREVIEW_CODE
 QString PreviewService::ansiToHtml(const QByteArray &ansiText)
 {
     QString html = QStringLiteral("<pre style=\"margin:0;font-family:monospace;white-space:pre;\">");
@@ -243,6 +246,7 @@ QString PreviewService::ansiToHtml(const QByteArray &ansiText)
     return html;
 }
 
+#endif
 namespace {
 
 // Collects stdout until the process exits or readLimit bytes arrive, then
@@ -266,6 +270,7 @@ QByteArray readBoundedOutput(QProcess &proc, qint64 readLimit)
 
 // bat highlights `data` (already capped by the caller) rather than the file
 // itself: one 300 MB line would otherwise come back as 300 MB of HTML.
+#ifndef HYPRFM_NO_PREVIEW_CODE
 QByteArray batPreview(const QString &path, const QByteArray &data, int maxLines, QString *error)
 {
     if (error)
@@ -304,6 +309,8 @@ QByteArray batPreview(const QString &path, const QByteArray &data, int maxLines,
     return proc.readAllStandardOutput();
 }
 
+#endif
+#ifndef HYPRFM_NO_PREVIEW_MARKDOWN
 // A Markdown document is rendered to HTML rather than run through bat, so the
 // preview pane shows a styled document instead of highlighted raw source.
 bool isMarkdownPath(const QString &path)
@@ -313,6 +320,7 @@ bool isMarkdownPath(const QString &path)
         || ext == QLatin1String("mdown") || ext == QLatin1String("mkd");
 }
 
+#endif
 // CSV/TSV get a table instead of bat: bat colours every field, and laying the
 // resulting rich text out took seconds on the GUI thread for a big file.
 bool isDelimitedPath(const QString &path)
@@ -321,6 +329,7 @@ bool isDelimitedPath(const QString &path)
     return ext == QLatin1String("csv") || ext == QLatin1String("tsv");
 }
 
+#ifndef HYPRFM_NO_PREVIEW_TABLE
 // Rows of cells for the table preview, the header first. Quoted fields may
 // hold the delimiter, newlines and "" escapes (RFC 4180). The delimiter is
 // whichever of , ; tab | the first line uses most, so European
@@ -429,6 +438,8 @@ QVariantMap delimitedTable(const QString &text, const QString &path, bool cutMid
     };
 }
 
+#endif
+#ifndef HYPRFM_NO_PREVIEW_TEXT
 // Re-indents JSON token by token instead of parsing it: QJsonDocument would
 // sort object keys and reject a file cut off by the preview read, and a big
 // minified file is exactly the one that needs this. Stops after maxLines.
@@ -504,6 +515,8 @@ bool isJsonPath(const QString &path)
     return QFileInfo(path).suffix().compare(QLatin1String("json"), Qt::CaseInsensitive) == 0;
 }
 
+#endif
+#ifndef HYPRFM_NO_PREVIEW_MARKDOWN
 // Qt's own Markdown reader (md4c is built into QtGui), for systems without
 // md2html: Debian and Ubuntu package md4c's libraries but not its CLI. Only
 // the body is kept: the <body> tag pins the document's font and size, which
@@ -584,14 +597,24 @@ QByteArray markdownToHtml(const QByteArray &markdown, QString *error)
     html.remove(remoteImage);
     return html.toUtf8();
 }
+#endif
 
 }
 
 PreviewService::PreviewService(QObject *parent, bool pdfEnabled, bool archiveEnabled)
+    : PreviewService(parent, QStringList{"preview-text", "preview-markdown", "preview-table",
+                                         "preview-code", "preview-font",
+                                         pdfEnabled ? "preview-pdf" : "",
+                                         archiveEnabled ? "archive" : ""})
+{
+}
+
+PreviewService::PreviewService(QObject *parent, const QStringList &plugins)
     : QObject(parent)
     , m_pool(new QThreadPool(this))
-    , m_pdfEnabled(pdfEnabled)
-    , m_archiveEnabled(archiveEnabled)
+    , m_pdfEnabled(plugins.contains("preview-pdf"))
+    , m_archiveEnabled(plugins.contains("archive"))
+    , m_plugins(plugins)
 {
     // Two threads: one preview is in flight at a time, but a request that
     // hits loadArchivePreview's 10 s timeout must not delay the next one.
@@ -693,6 +716,11 @@ void PreviewService::refreshSupport()
 
 QVariantMap PreviewService::loadTextPreview(const QString &path, int maxBytes, int maxLines) const
 {
+    if (!m_plugins.contains("preview-text"))
+        return {{"error", "Text previews are disabled"}};
+#ifdef HYPRFM_NO_PREVIEW_TEXT
+    return {};
+#else
     QVariantMap result;
     bool truncated = false;
     QString error;
@@ -715,7 +743,8 @@ QVariantMap PreviewService::loadTextPreview(const QString &path, int maxBytes, i
     if (!binary)
         text = decodeText(data);
 
-    if (!binary && isDelimitedPath(path)) {
+#ifndef HYPRFM_NO_PREVIEW_TABLE
+    if (m_plugins.contains("preview-table") && !binary && isDelimitedPath(path)) {
         const QVariantMap table = delimitedTable(text, path, truncated, 1000);
         result["content"] = QString();
         result["html"] = QString();
@@ -726,6 +755,7 @@ QVariantMap PreviewService::loadTextPreview(const QString &path, int maxBytes, i
         result["table"] = table;
         return result;
     }
+#endif
 
     QStringList lines = text.split('\n');
     if (maxLines > 0 && lines.size() > maxLines) {
@@ -742,7 +772,8 @@ QVariantMap PreviewService::loadTextPreview(const QString &path, int maxBytes, i
     result["error"] = QString();
     result["lineCount"] = lines.size();
 
-    if (!binary && isMarkdownPath(path)) {
+#ifndef HYPRFM_NO_PREVIEW_MARKDOWN
+    if (m_plugins.contains("preview-markdown") && !binary && isMarkdownPath(path)) {
         // Rendered Markdown document (md2html), not bat highlighting. Renders
         // the text the cap already trimmed, so a long document costs the same
         // as it does through bat.
@@ -758,7 +789,9 @@ QVariantMap PreviewService::loadTextPreview(const QString &path, int maxBytes, i
         // the raw source, highlighted, rather than a blank pane.
     }
 
-    if (!binary) {
+#endif
+#ifndef HYPRFM_NO_PREVIEW_CODE
+    if (m_plugins.contains("preview-code") && !binary && !isDelimitedPath(path)) {
         QString batError;
         const QByteArray coloredOutput = batPreview(path, data, maxLines, &batError);
         if (!coloredOutput.isEmpty()) {
@@ -767,7 +800,9 @@ QVariantMap PreviewService::loadTextPreview(const QString &path, int maxBytes, i
         }
     }
 
+#endif
     return result;
+#endif
 }
 
 QVariantMap PreviewService::loadDirectoryPreview(const QString &path, int maxEntries) const
@@ -925,6 +960,11 @@ QString PreviewService::localPreviewPath(const QString &path) const
 
 QVariantMap PreviewService::loadFontPreview(const QString &path)
 {
+    if (!m_plugins.contains("preview-font"))
+        return {{"valid", false}, {"error", "Font previews are disabled"}};
+#ifdef HYPRFM_NO_PREVIEW_FONT
+    return {};
+#else
     QVariantMap result;
     result["family"] = QString();
     result["styleName"] = QString();
@@ -985,6 +1025,7 @@ QVariantMap PreviewService::loadFontPreview(const QString &path)
     result["italic"] = italic;
     result["valid"] = true;
     return result;
+#endif
 }
 
 QVariantMap PreviewService::loadPdfPreview(const QString &path) const

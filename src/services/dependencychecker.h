@@ -41,7 +41,8 @@ public:
 
     explicit DependencyChecker(QObject *parent = nullptr,
                                QStringList plugins = {"git", "metadata", "cloud", "devices", "search",
-                                                      "preview-pdf", "thumbnails", "archive"});
+                                                      "preview-pdf", "thumbnails", "archive",
+                                                      "preview-code", "preview-markdown"});
 
     QVariantList dependencies() const;
     QVariantList missingDependencies() const;

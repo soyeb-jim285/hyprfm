@@ -980,8 +980,7 @@ int main(int argc, char *argv[])
     ClipboardManager *clipboard = new ClipboardManager(&app);
     // DragHelper created after IconProvider below
 
-    PreviewService *previewService = new PreviewService(&app, plugins.enabled("preview-pdf"),
-                                                       plugins.enabled("archive"));
+    PreviewService *previewService = new PreviewService(&app, plugins.activationOrder());
     QObject *metadataExtractor = nullptr;
     QObject *diskUsageService = nullptr;
 #ifdef HYPRFM_DISK_USAGE

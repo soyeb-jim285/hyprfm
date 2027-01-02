@@ -1,0 +1,4 @@
+{
+    "id": "preview-table", "name": "CSV and TSV tables", "api": 1,
+    "scope": "process", "standard": true, "requires": ["preview-text"], "provides": ["table"]
+}

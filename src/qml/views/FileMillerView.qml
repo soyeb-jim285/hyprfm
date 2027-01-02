@@ -1270,8 +1270,10 @@ FocusScope {
             readonly property bool pdfPreviewAvailable: previewService.pdfPreviewAvailable
             readonly property bool thumbnailsEnabled: typeof activePluginIds === "undefined" || activePluginIds.indexOf("thumbnails") >= 0
             readonly property bool videoPreviewAvailable: thumbnailsEnabled && runtimeFeatures.ffmpegAvailable
-            readonly property bool textHighlightAvailable: runtimeFeatures.batAvailable
-            readonly property bool hasVisualPreview: (isImage && (thumbnailsEnabled || (!isTrashUri && !isSvg))) || (isVideo && videoPreviewAvailable)
+            readonly property bool textHighlightAvailable: (typeof activePluginIds !== "undefined" &&
+                activePluginIds.indexOf("preview-code") < 0) || runtimeFeatures.batAvailable
+            readonly property bool imageEnabled: typeof activePluginIds === "undefined" || activePluginIds.indexOf("preview-image") >= 0
+            readonly property bool hasVisualPreview: (imageEnabled && isImage && (thumbnailsEnabled || (!isTrashUri && !isSvg))) || (isVideo && videoPreviewAvailable)
             readonly property string visualSource: {
                 if (!hasVisualPreview || previewFilePath === "") return ""
                 if (isVideo || isTrashUri || isSvg) return "image://thumbnail/" + encodeURIComponent(previewFilePath)
@@ -1289,6 +1291,7 @@ FocusScope {
                 return "Page " + (pdfPageIndex + 1) + " of " + pdfPreview.pageCount
             }
             readonly property bool isFont: {
+                if (typeof activePluginIds !== "undefined" && activePluginIds.indexOf("preview-font") < 0) return false
                 if (isRemoteUri || previewIsDir)
                     return false
                 if (_mime.startsWith("font/") || _mime === "application/x-font-ttf"
@@ -1299,6 +1302,7 @@ FocusScope {
                 return ["ttf", "otf", "woff", "woff2"].indexOf(ext) >= 0
             }
             readonly property bool isText: {
+                if (typeof activePluginIds !== "undefined" && activePluginIds.indexOf("preview-text") < 0) return false
                 if (isRemoteUri || previewIsDir || isPdf || isImage || isVideo || isAudio || isArchive || isFont) return false
                 if (_mime.startsWith("text/")) return true
                 var textMimes = [
@@ -1837,13 +1841,17 @@ FocusScope {
                         ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
                     }
 
-                    CsvTable {
+                    Loader {
                         anchors.fill: parent
                         anchors.margins: 6
                         visible: previewColumn.isText && previewColumn.isTable && !previewColumn.hasVisualPreview
                             && !previewColumn.previewIsDir && !previewColumn.isPdf && !previewColumn.isArchive
-                        table: visible ? previewColumn.textPreview.table : ({})
-                        fontSize: Theme.fontSmall - 1
+                        active: visible
+                        source: Qt.resolvedUrl("../components/CsvTable.qml")
+                        onLoaded: {
+                            item.table = Qt.binding(() => previewColumn.textPreview.table || ({}))
+                            item.fontSize = Qt.binding(() => Theme.fontSmall - 1)
+                        }
                     }
 
                     Text {
@@ -2042,7 +2050,7 @@ FocusScope {
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: 220
                             text: previewColumn.isImage && !previewColumn.hasVisualPreview
-                                ? "Thumbnails are disabled"
+                                ? (previewColumn.imageEnabled ? "Thumbnails are disabled" : "Image previews are disabled")
                                 : previewColumn.isVideo && !previewColumn.videoPreviewAvailable
                                 ? (previewColumn.thumbnailsEnabled ? runtimeFeatures.installHint("videoPreview") : "Thumbnails are disabled")
                                 : (typeof activePluginIds === "undefined" || activePluginIds.indexOf("quick-preview") >= 0)

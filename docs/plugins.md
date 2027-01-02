@@ -36,6 +36,8 @@ explicit options fail configuration.
 | `remote`, `cloud` | Network connection dialog and automatic rclone mounts. |
 | `bulk-rename`, `search` | Multiple-item rename and recursive search. Single-item rename and folder filtering remain usable. |
 | `archive` | Compression, automatic extraction, archive listing and password prompts. |
+| `preview-text`, `preview-code`, `preview-markdown`, `preview-table` | Plain text and formatted JSON, syntax highlighting, rendered Markdown and CSV/TSV tables. The latter three require text. |
+| `preview-font`, `preview-image` | Font samples and image display in Quick Preview and Miller. SVG and trash images also use thumbnails. |
 
 ## Startup preferences
 

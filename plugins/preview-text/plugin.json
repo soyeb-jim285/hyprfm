@@ -1,0 +1,4 @@
+{
+    "id": "preview-text", "name": "Text and JSON", "api": 1,
+    "scope": "process", "standard": true, "requires": [], "provides": ["preview-text"]
+}

@@ -103,6 +103,7 @@ Item {
     readonly property bool isAudio: !isRemoteUri && !isDirectory && _mime.startsWith("audio/")
     readonly property bool isPdf: !isRemoteUri && !isDirectory && _mime === "application/pdf"
     readonly property bool isFont: {
+        if (typeof activePluginIds !== "undefined" && activePluginIds.indexOf("preview-font") < 0) return false
         if (isRemoteUri || isDirectory)
             return false
         if (_mime.startsWith("font/") || _mime === "application/x-font-ttf"
@@ -111,6 +112,7 @@ Item {
         return ["ttf", "otf", "woff", "woff2"].indexOf(fileExtension) >= 0
     }
     readonly property bool isText: {
+        if (typeof activePluginIds !== "undefined" && activePluginIds.indexOf("preview-text") < 0) return false
         if (isRemoteUri || isDirectory || isPdf || isImage || isVideo || isAudio || isArchive || isFont)
             return false
         if (_mime.startsWith("text/"))
@@ -187,7 +189,8 @@ Item {
     readonly property bool pdfPreviewAvailable: previewService.pdfPreviewAvailable
     readonly property bool thumbnailsEnabled: typeof activePluginIds === "undefined" || activePluginIds.indexOf("thumbnails") >= 0
     readonly property bool videoPreviewAvailable: thumbnailsEnabled && runtimeFeatures.ffmpegAvailable
-    readonly property bool textHighlightAvailable: runtimeFeatures.batAvailable
+    readonly property bool textHighlightAvailable: (typeof activePluginIds !== "undefined" &&
+        activePluginIds.indexOf("preview-code") < 0) || runtimeFeatures.batAvailable
     readonly property string pdfImageSource: {
         if (!isPdf || !pdfPreview.localPath || pdfPreview.error !== "")
             return ""
@@ -199,7 +202,8 @@ Item {
             return ""
         return "Page " + (pdfPageIndex + 1) + " of " + pdfPreview.pageCount
     }
-    readonly property bool hasVisualPreview: (isImage && (thumbnailsEnabled || (!isTrashUri && !isSvg))) || (isVideo && videoPreviewAvailable)
+    readonly property bool imageEnabled: typeof activePluginIds === "undefined" || activePluginIds.indexOf("preview-image") >= 0
+    readonly property bool hasVisualPreview: (imageEnabled && isImage && (thumbnailsEnabled || (!isTrashUri && !isSvg))) || (isVideo && videoPreviewAvailable)
     readonly property string visualSource: {
         if (!hasVisualPreview || filePath === "")
             return ""
@@ -930,10 +934,12 @@ Item {
                             ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
                         }
 
-                        CsvTable {
+                        Loader {
                             anchors.fill: parent
                             visible: root.isText && root.isTable && !root.hasVisualPreview && !root.isPdf
-                            table: visible ? textPreview.table : ({})
+                            active: visible
+                            source: Qt.resolvedUrl("CsvTable.qml")
+                            onLoaded: item.table = Qt.binding(() => root.textPreview.table || ({}))
                         }
 
                         KineticWheelScroller {
@@ -1217,7 +1223,7 @@ Item {
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: root.isImage && !root.hasVisualPreview
-                                    ? "Thumbnails are disabled"
+                                    ? (root.imageEnabled ? "Thumbnails are disabled" : "Image previews are disabled")
                                     : root.isVideo && !root.videoPreviewAvailable
                                     ? (root.thumbnailsEnabled ? runtimeFeatures.installHint("videoPreview") : "Thumbnails are disabled")
                                     : "Press Enter to open externally"

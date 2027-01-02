@@ -1,0 +1,4 @@
+{
+    "id": "preview-markdown", "name": "Rendered Markdown", "api": 1,
+    "scope": "process", "standard": true, "requires": ["preview-text"], "provides": ["markdown"]
+}

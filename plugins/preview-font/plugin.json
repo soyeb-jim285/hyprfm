@@ -1,0 +1,4 @@
+{
+    "id": "preview-font", "name": "Font specimens", "api": 1,
+    "scope": "process", "standard": true, "requires": [], "provides": ["font"]
+}
