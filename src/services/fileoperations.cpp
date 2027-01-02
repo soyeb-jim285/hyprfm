@@ -1,6 +1,7 @@
 #include "services/fileoperations.h"
 #include "services/archivepassword.h"
 #include "services/cloudmounts.h"
+#include "services/networkmounts.h"
 #include "services/giotransferworker.h"
 #include "services/xdgtrash.h"
 #include <QBuffer>
@@ -1884,6 +1885,12 @@ bool FileOperations::pathExists(const QString &path) const
 bool FileOperations::isRemotePath(const QString &path) const
 {
     return isRemoteUriPath(normalizeLocation(path));
+}
+
+bool FileOperations::isUnmountedCloudPath(const QString &path) const
+{
+    const auto clean = QDir::cleanPath(normalizeLocation(path));
+    return isCloudMountPath(clean) && !NetworkMounts().hasCloudMount(clean);
 }
 
 bool FileOperations::isSlowPath(const QString &path) const

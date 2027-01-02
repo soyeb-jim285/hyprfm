@@ -159,12 +159,12 @@ class TestMainWindow : public QObject
             ctx->setContextProperty("splitFolderFilter", new SearchProxyModel(&owner, false));
             ctx->setContextProperty("devices", devices);
             ctx->setContextProperty("recentFiles", recentFiles);
-            ctx->setContextProperty("searchProxy", searchProxy);
-            ctx->setContextProperty("searchResults", searchResults);
-            ctx->setContextProperty("searchService", searchService);
-            ctx->setContextProperty("splitSearchProxy", splitSearchProxy);
-            ctx->setContextProperty("splitSearchResults", splitSearchResults);
-            ctx->setContextProperty("splitSearchService", splitSearchService);
+            ctx->setContextProperty("searchProxy", omitServices ? nullptr : searchProxy);
+            ctx->setContextProperty("searchResults", omitServices ? nullptr : searchResults);
+            ctx->setContextProperty("searchService", omitServices ? nullptr : searchService);
+            ctx->setContextProperty("splitSearchProxy", omitServices ? nullptr : splitSearchProxy);
+            ctx->setContextProperty("splitSearchResults", omitServices ? nullptr : splitSearchResults);
+            ctx->setContextProperty("splitSearchService", omitServices ? nullptr : splitSearchService);
             ctx->setContextProperty("previewService", previewService);
             ctx->setContextProperty("metadataExtractor", metadataExtractor);
             ctx->setContextProperty("diskUsageService", diskUsageService);
@@ -597,6 +597,8 @@ private slots:
         QVERIFY(!app.item("viewModeButton_miller"));
         QVERIFY(!app.item("viewModeButton_detailed"));
         QVERIFY(!app.window->property("quickPreviewEnabled").toBool());
+        QVERIFY(QMetaObject::invokeMethod(app.window, "openSearch"));
+        QVERIFY(!app.window->property("searchMode").toBool());
         QVERIFY(QMetaObject::invokeMethod(app.window, "openRecents"));
         QVERIFY(!app.window->property("isRecentsView").toBool());
         QVERIFY(QMetaObject::invokeMethod(app.window, "openRemoteConnectDialog"));

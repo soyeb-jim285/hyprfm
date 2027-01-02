@@ -14,9 +14,7 @@ set(HYPRFM_SOURCES
     models/tablistmodel.cpp
     models/bookmarkmodel.cpp
     models/filesystemmodel.cpp
-    models/searchresultsmodel.cpp
     models/searchproxymodel.cpp
-    services/searchservice.cpp
     services/undomanager.cpp
     services/previewservice.cpp
     services/runtimefeaturesservice.cpp
@@ -195,8 +193,6 @@ list(APPEND hyprfm_qml_module_args
         qml/icons/IconGitConflicted.qml
         qml/icons/IconGitIgnored.qml
         qml/icons/IconGitDirty.qml
-        qml/components/SearchBar.qml
-        qml/components/FilterPanel.qml
         qml/components/KeyboardShortcutsDialog.qml
         qml/components/MissingDependenciesDialog.qml
         qml/components/SettingsPanel.qml
@@ -221,6 +217,7 @@ endmacro()
 optional_qml(HYPRFM_BULK_RENAME qml/components/BulkRenameDialog.qml)
 optional_qml(HYPRFM_QUICK_PREVIEW qml/components/QuickPreview.qml)
 optional_qml(HYPRFM_REMOTE qml/components/RemoteConnectDialog.qml)
+optional_qml(HYPRFM_SEARCH qml/components/SearchBar.qml qml/components/FilterPanel.qml)
 optional_qml(HYPRFM_VIEW_DETAILED qml/views/FileDetailedView.qml qml/views/DetailedPane.qml)
 optional_qml(HYPRFM_VIEW_MILLER qml/views/FileMillerView.qml qml/views/MillerPane.qml)
 qt_add_qml_module(hyprfm ${hyprfm_qml_module_args})

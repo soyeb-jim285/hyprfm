@@ -40,7 +40,7 @@ public:
     };
 
     explicit DependencyChecker(QObject *parent = nullptr,
-                               QStringList plugins = {"git", "metadata", "cloud", "devices"});
+                               QStringList plugins = {"git", "metadata", "cloud", "devices", "search"});
 
     QVariantList dependencies() const;
     QVariantList missingDependencies() const;
@@ -60,6 +60,10 @@ signals:
 private:
     void detectDistro();
     void populate();
+    void populateDevices();
+    void populateTrash();
+    void populatePortableDevices();
+    void populatePreviewTools();
     static bool hasAnyFile(const QStringList &paths);
     static bool hasExecutable(const QString &name);
     static bool hasHostExecutable(const QString &name);

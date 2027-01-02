@@ -1,0 +1,4 @@
+{
+    "id": "search", "name": "Recursive search", "api": 1,
+    "scope": "pane", "standard": true, "requires": [], "provides": ["recursive-search"]
+}

@@ -186,7 +186,8 @@ void DependencyChecker::populate()
     });
 
     // ── Optional runtime tools ────────────────────────────────────────────
-    m_deps.append({
+    if (m_plugins.contains("search"))
+        m_deps.append({
         QStringLiteral("fd"),
         QStringLiteral("fd (file finder)"),
         QStringLiteral("Fast recursive file search in the search bar."),
@@ -323,6 +324,14 @@ void DependencyChecker::populate()
         });
     }
 
+    if (m_plugins.contains("devices"))
+        populateDevices();
+    populateTrash();
+    populatePreviewTools();
+}
+
+void DependencyChecker::populateDevices()
+{
     // ntfs-3g: the mount itself runs on the host via UDisks2, so we must
     // check the host's filesystem when running under Flatpak — `which`
     // inside the sandbox won't see /usr/sbin/mount.ntfs on the host.
@@ -343,6 +352,11 @@ void DependencyChecker::populate()
         })
     });
 
+    populatePortableDevices();
+}
+
+void DependencyChecker::populateTrash()
+{
     // Required: the trash view is a trash:// URI, which only gvfsd-trash
     // serves (issue #10). trash.mount is where every distro registers it;
     // the lib dirs cover layouts without /usr/share/gvfs.
@@ -365,6 +379,10 @@ void DependencyChecker::populate()
         buildHints(QStringLiteral("gvfs"))
     });
 
+}
+
+void DependencyChecker::populatePortableDevices()
+{
     const bool gvfsAfcAvailable = hasExecutable(QStringLiteral("gio")) && (
         !QStandardPaths::locate(QStandardPaths::GenericDataLocation, QStringLiteral("gvfs/mounts/afc.mount")).isEmpty()
         || hasAnyFile({
@@ -466,8 +484,7 @@ void DependencyChecker::populate()
     });
 
     // ── DBus services ─────────────────────────────────────────────────────
-    if (m_plugins.contains("devices"))
-        m_deps.append({
+    m_deps.append({
         QStringLiteral("udisks2"),
         QStringLiteral("UDisks2 service"),
         QStringLiteral("Detect, mount, and unmount storage devices."),
@@ -475,6 +492,10 @@ void DependencyChecker::populate()
         {},
         buildHints(QStringLiteral("udisks2"))
     });
+}
+
+void DependencyChecker::populatePreviewTools()
+{
 
     // ── Optional runtime tools (media previews / metadata) ──────────────
     //

@@ -1222,18 +1222,29 @@ int main(int argc, char *argv[])
             }
         });
 
-        auto *searchResults = new SearchResultsModel(w);
-        auto *searchProxy = new SearchProxyModel(w);
-        searchProxy->setSourceModel(searchResults);
-        auto *splitSearchResults = new SearchResultsModel(w);
-        auto *splitSearchProxy = new SearchProxyModel(w);
-        splitSearchProxy->setSourceModel(splitSearchResults);
-        auto *searchService = new SearchService(w);
-        searchService->setObjectName("primary");
-        searchService->setResultsModel(searchResults);
-        auto *splitSearchService = new SearchService(w);
-        splitSearchService->setObjectName("secondary");
-        splitSearchService->setResultsModel(splitSearchResults);
+        struct SearchPane {
+            QObject *results = nullptr;
+            QObject *proxy = nullptr;
+            QObject *service = nullptr;
+        };
+        auto makeSearch = [&](const QString &name) -> SearchPane {
+#ifdef HYPRFM_SEARCH
+            if (plugins.enabled("search") && pickerRequestPath.isEmpty()) {
+                auto *results = new SearchResultsModel(w);
+                auto *proxy = new SearchProxyModel(w);
+                proxy->setSourceModel(results);
+                auto *service = new SearchService(w);
+                service->setObjectName(name);
+                service->setResultsModel(results);
+                return {results, proxy, service};
+            }
+#else
+            Q_UNUSED(name);
+#endif
+            return {};
+        };
+        const auto search = makeSearch("primary");
+        const auto splitSearch = makeSearch("secondary");
 
 #ifdef HYPRFM_GIT
         if (plugins.enabled("git")) {
@@ -1253,12 +1264,12 @@ int main(int argc, char *argv[])
         context->setContextProperty("splitMillerPreviewModel", splitMillerPreviewModel);
         context->setContextProperty("folderFilter", new SearchProxyModel(w, false));
         context->setContextProperty("splitFolderFilter", new SearchProxyModel(w, false));
-        context->setContextProperty("searchProxy", searchProxy);
-        context->setContextProperty("searchResults", searchResults);
-        context->setContextProperty("searchService", searchService);
-        context->setContextProperty("splitSearchProxy", splitSearchProxy);
-        context->setContextProperty("splitSearchResults", splitSearchResults);
-        context->setContextProperty("splitSearchService", splitSearchService);
+        context->setContextProperty("searchProxy", search.proxy);
+        context->setContextProperty("searchResults", search.results);
+        context->setContextProperty("searchService", search.service);
+        context->setContextProperty("splitSearchProxy", splitSearch.proxy);
+        context->setContextProperty("splitSearchResults", splitSearch.results);
+        context->setContextProperty("splitSearchService", splitSearch.service);
 
         if (!pickerRequestPath.isEmpty()) {
             auto *picker = new FilePicker(pickerRequest, w);

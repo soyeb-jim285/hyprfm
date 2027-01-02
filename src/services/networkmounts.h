@@ -2,6 +2,7 @@
 
 #include "services/cloudmounts.h"
 #include <QFile>
+#include <QFileInfo>
 
 // Read the kernel's mount table without stat'ing a potentially unreachable
 // mount. The most specific entry wins, including local mounts nested inside it.
@@ -23,6 +24,21 @@ public:
             || type == "smb3" || type == "9p" || type == "ceph" || type == "autofs"
             || type == "fuse.sshfs" || type == "fuse.rclone" || type == "fuse.davfs"
             || type == "fuse.gvfsd-fuse";
+    }
+
+    bool hasCloudMount(const QString &path) const
+    {
+        const auto clean = QDir::cleanPath(path);
+        if (!isCloudMountPath(clean))
+            return false;
+        const auto root = clean.left(clean.indexOf('/', cloudMountsBaseDir().size() + 1));
+        // Resolve only the local container, never the possibly stalled mount.
+        const auto base = QFileInfo(cloudMountsBaseDir()).canonicalFilePath();
+        const auto canonical = base.isEmpty() ? root : base + root.mid(cloudMountsBaseDir().size());
+        for (const auto &mount : m_mounts)
+            if ((mount.first == root || mount.first == canonical) && mount.second)
+                return true;
+        return false;
     }
 
     bool contains(const QString &path) const

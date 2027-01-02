@@ -26,6 +26,17 @@ class TestFileSystemModel : public QObject
     Q_OBJECT
 
 private slots:
+    void testCloudMountRequiresKernelEntry()
+    {
+        const auto root = cloudMountsBaseDir() + "/team";
+        const auto escaped = QFile::encodeName(root).replace(" ", "\\040");
+        NetworkMounts mounts("1 0 0:1 / " + escaped + " rw - fuse.rclone team: rw\n");
+        QVERIFY(mounts.hasCloudMount(root));
+        QVERIFY(mounts.hasCloudMount(root + "/child"));
+        QVERIFY(!mounts.hasCloudMount(root + "2"));
+        QVERIFY(!NetworkMounts(QByteArray{}).hasCloudMount(root));
+    }
+
     // Folder item counts for the detailed view are computed on a worker.
     void testFolderItemCountsArriveAsynchronously()
     {

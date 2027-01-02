@@ -598,6 +598,7 @@ ApplicationWindow {
         clearPaneDebounce(pane)
         setPaneSearchMode(pane, false)
         setPaneFilterPanelOpen(pane, false)
+        if (!searchServiceForPane(pane)) return
         searchServiceForPane(pane).cancelSearch()
         searchResultsForPane(pane).clear()
         searchProxyForPane(pane).clearSearch()
@@ -752,6 +753,10 @@ ApplicationWindow {
     }
 
     function ensureMountedAndRun(path, callback) {
+        if (!rcloneService && fileOps.isUnmountedCloudPath(path)) {
+            toast.show("Cloud storage is not mounted. Enable Rclone mounts in Settings → Plugins.", "error")
+            return
+        }
         if (rcloneService && rcloneService.isRclonePath(path)) {
             var remote = rcloneService.getRemoteNameFromPath(path)
             if (!rcloneService.isMounted(remote)) {
@@ -1510,7 +1515,7 @@ ApplicationWindow {
 
     // ── Search helpers ────────────────────────────────────────────────────────
     function openSearch() {
-        if (fileOps.isRemotePath(panePath(activePane)))
+        if (!searchServiceForPane(activePane) || fileOps.isRemotePath(panePath(activePane)))
             return
         setPaneRecents(activePane, false)
         setPaneSearchMode(activePane, true)
@@ -1521,6 +1526,7 @@ ApplicationWindow {
     }
 
     function handleSearchQuery(query) {
+        if (!searchServiceForPane(activePane)) return
         var pane = activePane
         var proxy = searchProxyForPane(pane)
         var results = searchResultsForPane(pane)
@@ -3951,6 +3957,7 @@ ApplicationWindow {
     // Search
     Shortcut {
         sequence: config.shortcutMap["search"]
+        enabled: !!searchService
         onActivated: {
             if (root.searchMode) root.closeSearch()
             else root.openSearch()
@@ -4364,10 +4371,11 @@ ApplicationWindow {
                 sidebarOnRight: config.sidebarPosition === "right"
                 showWindowControls: root.useIntegratedWindowControls
                 windowButtonLayout: config.windowButtonLayout
-                currentSearchQuery: root.searchProxyForPane(activePane).searchQuery
-                searchTypeFilter: root.searchProxyForPane(activePane).fileTypeFilter
-                searchDateFilter: root.searchProxyForPane(activePane).dateFilter
-                searchSizeFilter: root.searchProxyForPane(activePane).sizeFilter
+                searchAvailable: !!searchService
+                currentSearchQuery: searchAvailable ? root.searchProxyForPane(activePane).searchQuery : ""
+                searchTypeFilter: searchAvailable ? root.searchProxyForPane(activePane).fileTypeFilter : ""
+                searchDateFilter: searchAvailable ? root.searchProxyForPane(activePane).dateFilter : ""
+                searchSizeFilter: searchAvailable ? root.searchProxyForPane(activePane).sizeFilter : ""
                 filterPanelOpen: root.paneFilterPanelOpen(activePane)
                 currentViewMode: root.effectiveView
                 onViewModeRequested: (mode) => {

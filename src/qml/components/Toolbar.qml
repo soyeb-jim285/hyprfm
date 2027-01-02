@@ -18,6 +18,7 @@ Rectangle {
     property bool isTrashView: false
     property bool isRemoteView: false
     property bool searchMode: false
+    property bool searchAvailable: true
     property bool sidebarVisible: true
     property bool sidebarOnRight: false
     property string currentViewMode: "grid"
@@ -261,16 +262,15 @@ Rectangle {
                     Layout.alignment: Qt.AlignVCenter
                     visible: root.searchMode
                     active: root.searchMode
-                    sourceComponent: SearchBar {
-                        searchQuery: root.currentSearchQuery
-                        filterPanelOpen: root.filterPanelOpen
-                        onQueryChanged: (query) => root.searchQueryChanged(query)
-                        onFilterToggled: root.searchFilterToggled()
-                        onSearchClosed: root.searchClosed()
-                        onEnterPressed: root.searchEnterPressed()
-                        onNavigateDown: root.searchNavigateDown()
-                    }
+                    source: Qt.resolvedUrl("SearchBar.qml")
                     onLoaded: {
+                        item.searchQuery = Qt.binding(() => root.currentSearchQuery)
+                        item.filterPanelOpen = Qt.binding(() => root.filterPanelOpen)
+                        item.queryChanged.connect(root.searchQueryChanged)
+                        item.filterToggled.connect(root.searchFilterToggled)
+                        item.searchClosed.connect(root.searchClosed)
+                        item.enterPressed.connect(root.searchEnterPressed)
+                        item.navigateDown.connect(root.searchNavigateDown)
                         root.syncSearchBarState()
                         item.focusInput()
                     }
@@ -458,7 +458,7 @@ Rectangle {
 
                 HoverRect {
                     width: Theme.controlSize; height: Theme.controlSize
-                    visible: !root.filePickerMode && !root.searchMode && !root.isTrashView && !root.isRemoteView
+                    visible: root.searchAvailable && !root.filePickerMode && !root.searchMode && !root.isTrashView && !root.isRemoteView
                     tooltip: "Search"
                     shortcut: "search"
                     onClicked: root.searchClicked()
@@ -527,14 +527,14 @@ Rectangle {
                 id: filterPanelLoader
                 anchors.fill: parent
                 active: root.searchMode
-                sourceComponent: FilterPanel {
-                    visible: root.filterPanelOpen
-                    onTypeFilterChanged: (filter) => root.typeFilterChanged(filter)
-                    onDateFilterChanged: (filter) => root.dateFilterChanged(filter)
-                    onSizeFilterChanged: (filter) => root.sizeFilterChanged(filter)
-                    onClearAllFilters: root.clearAllFilters()
+                source: Qt.resolvedUrl("FilterPanel.qml")
+                onLoaded: {
+                    item.typeFilterChanged.connect(root.typeFilterChanged)
+                    item.dateFilterChanged.connect(root.dateFilterChanged)
+                    item.sizeFilterChanged.connect(root.sizeFilterChanged)
+                    item.clearAllFilters.connect(root.clearAllFilters)
+                    root.syncFilterPanelState()
                 }
-                onLoaded: root.syncFilterPanelState()
             }
         }
 
