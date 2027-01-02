@@ -1434,7 +1434,7 @@ FocusScope {
                 else
                     fileProps = ({})
 
-                metadataHint = isRemoteUri
+                metadataHint = !metadataExtractor || isRemoteUri
                     ? "" : metadataExtractor.missingDepsHint(fileProps.mimeType || "")
 
                 fontPreview = (isFont && !isRemoteUri)

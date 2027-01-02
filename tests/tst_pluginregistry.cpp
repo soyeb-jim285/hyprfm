@@ -13,6 +13,16 @@ class TestPluginRegistry : public QObject
     const QSet<QString> built{"git", "optional"};
 
 private slots:
+    void preferenceDiffersFromAvailability()
+    {
+        PluginRegistry registry(manifests, built,
+            "[plugins]\nenabled=['terminal']\ndisabled=['git']", false);
+        const auto entries = registry.report()["plugins"].toArray();
+        QCOMPARE(entries.first().toObject()["preference"].toString(), QString("disabled"));
+        QCOMPARE(entries.last().toObject()["preference"].toString(), QString("enabled"));
+        QVERIFY(registry.activationOrder().isEmpty());
+    }
+
     void legacyConfig()
     {
         PluginRegistry registry(manifests, built, "[general]\nshow_hidden=true", false);

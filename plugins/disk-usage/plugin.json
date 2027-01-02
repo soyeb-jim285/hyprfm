@@ -1,0 +1,4 @@
+{
+    "id": "disk-usage", "name": "Recursive folder sizes", "api": 1,
+    "scope": "process", "standard": true, "requires": [], "provides": ["directory-size"]
+}

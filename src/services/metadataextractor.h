@@ -3,7 +3,9 @@
 #include <QObject>
 #include <QVariantMap>
 
-class MetadataExtractor : public QObject
+#include "plugins/metadataprovider.h"
+
+class MetadataExtractor : public QObject, public MetadataProvider
 {
     Q_OBJECT
     Q_PROPERTY(bool hasExifSupport READ hasExifSupport NOTIFY supportChanged)
@@ -19,7 +21,7 @@ public:
     bool hasVideoSupport() const;
     bool hasPdfSupport() const;
 
-    Q_INVOKABLE QVariantMap extract(const QString &path) const;
+    Q_INVOKABLE QVariantMap extract(const QString &path) const override;
     Q_INVOKABLE QString missingDepsHint(const QString &mimeType) const;
 
 public slots:

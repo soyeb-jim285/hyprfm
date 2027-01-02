@@ -957,9 +957,12 @@ int main(int argc, char *argv[])
     // DragHelper created after IconProvider below
 
     PreviewService *previewService = new PreviewService(&app);
-    MetadataExtractor *metadataExtractor = new MetadataExtractor(&app);
-    previewService->setMetadataExtractor(metadataExtractor);
-    DiskUsageService *diskUsageService = new DiskUsageService(&app);
+    QObject *metadataExtractor = nullptr;
+    QObject *diskUsageService = nullptr;
+#ifdef HYPRFM_DISK_USAGE
+    if (plugins.enabled("disk-usage"))
+        diskUsageService = new DiskUsageService(&app);
+#endif
     RemoteAccessService *remoteAccessService = new RemoteAccessService(&app);
     RcloneService *rcloneService = new RcloneService(&app);
     RuntimeFeaturesService *runtimeFeatures = new RuntimeFeaturesService(&app);
@@ -984,15 +987,22 @@ int main(int argc, char *argv[])
     // Aggregate runtime tools + compile-time features + DBus services for the
     // in-app MissingDependenciesDialog. Replaces the older hand-rolled
     // `which` loop that only logged to stderr.
-    DependencyChecker *dependencies = new DependencyChecker(&app, plugins.enabled("git"));
+    DependencyChecker *dependencies = new DependencyChecker(&app, plugins.activationOrder());
 
     // When the user installs a missing tool and clicks "Re-check", propagate
     // the refresh into feature services so their Q_PROPERTY bindings (e.g.
     // pdfPreviewAvailable) re-evaluate without requiring an app restart.
     QObject::connect(dependencies, &DependencyChecker::dependenciesChanged,
                      previewService, &PreviewService::refreshSupport);
-    QObject::connect(dependencies, &DependencyChecker::dependenciesChanged,
-                     metadataExtractor, &MetadataExtractor::refreshSupport);
+#ifdef HYPRFM_METADATA
+    if (plugins.enabled("metadata")) {
+        auto *provider = new MetadataExtractor(&app);
+        previewService->setMetadataExtractor(provider);
+        metadataExtractor = provider;
+        QObject::connect(dependencies, &DependencyChecker::dependenciesChanged,
+                         provider, &MetadataExtractor::refreshSupport);
+    }
+#endif
 
     QQmlApplicationEngine engine;
 

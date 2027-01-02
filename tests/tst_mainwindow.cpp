@@ -58,6 +58,7 @@ class TestMainWindow : public QObject
     struct App {
         QTemporaryDir home;
         QTemporaryDir moduleDir;
+        bool omitServices = false;
         QObject owner;
         QQmlApplicationEngine engine; // destroy QML before its context services
         TabListModel *tabModel = nullptr;
@@ -113,9 +114,9 @@ class TestMainWindow : public QObject
             auto *splitSearchService = new SearchService(&owner);
             splitSearchService->setResultsModel(splitSearchResults);
             auto *previewService = new PreviewService(&owner);
-            auto *metadataExtractor = new MetadataExtractor(&owner);
+            auto *metadataExtractor = omitServices ? nullptr : new MetadataExtractor(&owner);
             previewService->setMetadataExtractor(metadataExtractor);   // as main.cpp does
-            auto *diskUsageService = new DiskUsageService(&owner);
+            auto *diskUsageService = omitServices ? nullptr : new DiskUsageService(&owner);
             auto *remoteAccessService = new RemoteAccessService(&owner);
             auto *rcloneService = new RcloneService(&owner);
             auto *runtimeFeatures = new RuntimeFeaturesService(&owner);
@@ -578,6 +579,15 @@ private slots:
     // error anywhere, which is exactly how the light/dark theme pickers
     // shipped blank.
     // #60: Settings has an About page with the running version.
+    void testOptionalServicesAbsent()
+    {
+        App app;
+        app.omitServices = true;
+        QVERIFY(app.load());
+        QVERIFY(!app.window->property("currentSelectedSizePending").toBool());
+        QVERIFY(!app.engine.rootContext()->contextProperty("diskUsageService").value<QObject *>());
+    }
+
     void testPluginSettings()
     {
         App app;

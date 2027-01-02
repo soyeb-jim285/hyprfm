@@ -1,0 +1,4 @@
+{
+    "id": "metadata", "name": "Media metadata", "api": 1,
+    "scope": "process", "standard": true, "requires": [], "provides": ["media-metadata"]
+}

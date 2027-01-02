@@ -8,7 +8,7 @@
 #include <QStringList>
 #include <QVariantMap>
 
-class MetadataExtractor;
+class MetadataProvider;
 class QThreadPool;
 
 class PreviewService : public QObject
@@ -23,7 +23,7 @@ public:
     // Optional: when set, metadata is gathered in the same worker pass as the
     // preview body, so QML gets one signal and repaints once instead of
     // blocking the GUI thread on exiftool/ffprobe (~120 ms each).
-    void setMetadataExtractor(MetadataExtractor *extractor);
+    void setMetadataExtractor(MetadataProvider *extractor);
 
     bool pdfPreviewAvailable() const;
 
@@ -98,5 +98,5 @@ private:
     // (loadArchivePreview), and that must never starve thumbnail rendering
     // on the global pool.
     QThreadPool *m_pool = nullptr;
-    MetadataExtractor *m_metadata = nullptr;
+    MetadataProvider *m_metadata = nullptr;
 };

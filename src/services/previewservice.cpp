@@ -1,7 +1,7 @@
 #include "services/previewservice.h"
 #include "services/archivepassword.h"
 
-#include "services/metadataextractor.h"
+#include "plugins/metadataprovider.h"
 
 #include <QDir>
 #include <QFile>
@@ -607,7 +607,7 @@ PreviewService::~PreviewService()
     m_pool->waitForDone();
 }
 
-void PreviewService::setMetadataExtractor(MetadataExtractor *extractor)
+void PreviewService::setMetadataExtractor(MetadataProvider *extractor)
 {
     m_metadata = extractor;
 }

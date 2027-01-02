@@ -21,7 +21,6 @@ set(HYPRFM_SOURCES
     services/searchservice.cpp
     services/undomanager.cpp
     services/previewservice.cpp
-    services/diskusageservice.cpp
     services/remoteaccessservice.cpp
     services/rcloneservice.cpp
     services/runtimefeaturesservice.cpp
@@ -29,7 +28,6 @@ set(HYPRFM_SOURCES
     plugins/filestatusprovider.h
     plugins/pluginregistry.cpp
     services/sessionstate.cpp
-    services/metadataextractor.cpp
     providers/thumbnailprovider.cpp
     providers/pdfpreviewprovider.cpp
 )
@@ -37,8 +35,9 @@ set(HYPRFM_SOURCES
 qt_add_executable(hyprfm ${HYPRFM_SOURCES})
 
 set(builtins "")
-foreach(id IN ITEMS git terminal)
-    string(TOUPPER "${id}" option_name)
+foreach(id IN LISTS hyprfm_plugins)
+    string(MAKE_C_IDENTIFIER "${id}" option_name)
+    string(TOUPPER "${option_name}" option_name)
     list(APPEND builtin_manifests "${PROJECT_SOURCE_DIR}/plugins/${id}/plugin.json")
     if(HYPRFM_${option_name})
         add_subdirectory("${PROJECT_SOURCE_DIR}/plugins/${id}" "plugins/${id}")

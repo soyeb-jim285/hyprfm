@@ -79,8 +79,8 @@ QVariantMap buildFeatureHint(const QString &library)
 
 } // namespace
 
-DependencyChecker::DependencyChecker(QObject *parent, bool gitEnabled)
-    : QObject(parent), m_gitEnabled(gitEnabled)
+DependencyChecker::DependencyChecker(QObject *parent, QStringList plugins)
+    : QObject(parent), m_plugins(plugins)
 {
     detectDistro();
     populate();
@@ -312,7 +312,7 @@ void DependencyChecker::populate()
         })
     });
 
-    if (m_gitEnabled) {
+    if (m_plugins.contains("git")) {
         m_deps.append({
             QStringLiteral("git"),
             QStringLiteral("git"),
@@ -504,7 +504,8 @@ void DependencyChecker::populate()
         })
     });
 
-    m_deps.append({
+    if (m_plugins.contains("metadata"))
+        m_deps.append({
         QStringLiteral("exiftool"),
         QStringLiteral("EXIF metadata (exiftool)"),
         QStringLiteral("Read camera, GPS and timestamp metadata from images."),
@@ -526,7 +527,8 @@ void DependencyChecker::populate()
         })
     });
 
-    m_deps.append({
+    if (m_plugins.contains("metadata"))
+        m_deps.append({
         QStringLiteral("ffprobe"),
         QStringLiteral("Audio/video metadata (ffprobe)"),
         QStringLiteral("Read tags, duration, codec, and resolution from audio and video."),

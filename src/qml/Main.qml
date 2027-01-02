@@ -1179,7 +1179,7 @@ ApplicationWindow {
         var indices = subView.selectedIndices
         currentSelectedCount = indices.length
 
-        if (indices.length === 0) {
+        if (!diskUsageService || indices.length === 0) {
             cancelSelectedSizeRequest()
             currentSelectedSize = ""
             currentSelectedSizePending = false
@@ -2510,7 +2510,7 @@ ApplicationWindow {
                 function refreshFolderDiskUsage() {
                     cancelFolderDiskUsageRequest()
 
-                    if (!props.isDir || props.isTrashItem || !root.isLocalPath(props.path)) {
+                    if (!diskUsageService || !props.isDir || props.isTrashItem || !root.isLocalPath(props.path)) {
                         folderDiskUsageText = ""
                         folderDiskUsagePending = false
                         return
@@ -2544,7 +2544,7 @@ ApplicationWindow {
                         previewService.cancelPreview(metadataRequester)
                     else
                         previewService.requestPreview(metadataRequester, path, "")
-                    _metadataHint = (fileOps.isRemotePath(path) || fileOps.isSlowPath(path)) ? "" : metadataExtractor.missingDepsHint(props.mimeType || "")
+                    _metadataHint = (!metadataExtractor || fileOps.isRemotePath(path) || fileOps.isSlowPath(path)) ? "" : metadataExtractor.missingDepsHint(props.mimeType || "")
 
                     visible = true
                     propertiesDialog.forceActiveFocus()
@@ -2762,7 +2762,7 @@ ApplicationWindow {
                                 PropRow {
                                     label: "Disk usage"
                                     value: propertiesDialog.folderDiskUsageText
-                                    show: propertiesDialog.props.isDir || false
+                                    show: !!diskUsageService && !!propertiesDialog.props.isDir
                                 }
                                 PropRow { label: "Content"; value: propertiesDialog.props.contentText || ""; show: propertiesDialog.props.isDir || false }
                             }
@@ -4784,7 +4784,7 @@ ApplicationWindow {
     Connections {
         target: fileOps
         function onPathsChanged(paths) {
-            diskUsageService.invalidatePaths(paths)
+            if (diskUsageService) diskUsageService.invalidatePaths(paths)
             if (root.isShown(root.propertiesDialog) && root.propertiesDialog.props.path)
                 root.propertiesDialog.refreshFolderDiskUsage()
         }
@@ -4842,14 +4842,14 @@ ApplicationWindow {
     Connections {
         target: fsModel
         function onWatchedDirectoryChanged(path) {
-            diskUsageService.invalidatePath(path)
+            if (diskUsageService) diskUsageService.invalidatePath(path)
         }
     }
 
     Connections {
         target: splitFsModel
         function onWatchedDirectoryChanged(path) {
-            diskUsageService.invalidatePath(path)
+            if (diskUsageService) diskUsageService.invalidatePath(path)
         }
     }
 
